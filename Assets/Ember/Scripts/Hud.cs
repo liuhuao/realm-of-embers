@@ -11,7 +11,15 @@ namespace Ember
         Encounter game;
         TMP_FontAsset font;
         RectTransform root;
-        Image health;
+        Image health, packPanel;
+        TextMeshProUGUI actions, details, totals;
+        readonly TextMeshProUGUI[] rows=new TextMeshProUGUI[10];
+        static readonly string[] skills={"回旋斩","架势反击","贯穿箭","后撤射击","火球","冰环"};
+        static readonly string[] effects={
+            "横扫身边敌人","架势生效时挡下攻击并反击",
+            "命中沿途所有敌人","向后滑步并射击",
+            "命中后爆炸，波及周围敌人","冻结周围敌人，短暂中断行动"
+        };
         readonly Image[] pips = new Image[2];
         TextMeshProUGUI vital, prompt, quest, toast, defeat, menu;
         Image noticePanel, interaction;
@@ -75,7 +83,7 @@ namespace Ember
             var scaler = canvas.GetComponent<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = new Vector2(1280,720);
-            scaler.matchWidthOrHeight = .2f;
+            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand;
             root = (RectTransform)canvas.transform;
             var mid = new Vector2(.5f,.5f);
             var left = Vector2.up;
@@ -128,9 +136,11 @@ namespace Ember
             quest=Label(root,right,-142,-72,225,25,"",15,ivory,TextAlignmentOptions.Left);
             Box(root,bottom,0,37,826,44,ink);
             Label(root,bottom,0,37,814,36,
-                "<color=#FFD17C>WASD</color> 移动     <color=#FFD17C>Shift</color> 冲刺     <color=#FFD17C>左键</color> 连击     <color=#FFD17C>空格</color> 闪避     <color=#FFD17C>Q E / 中键</color> 旋转     <color=#FFD17C>滚轮</color> 缩放     <color=#FFD17C>Esc</color> 暂停",16,ivory);
-            interaction=Box(root,bottom,0,84,308,34,ink);
-            prompt=Label(interaction.transform,mid,0,0,308,33,"",16,ivory);
+                "<color=#FFD17C>WASD</color> 移动     <color=#FFD17C>Shift</color> 冲刺     <color=#FFD17C>左键</color> 攻击     <color=#FFD17C>空格</color> 闪避     <color=#FFD17C>Q E / 中键</color> 旋转     <color=#FFD17C>滚轮</color> 缩放     <color=#FFD17C>Esc</color> 暂停",16,ivory);
+            Box(root,bottom,0,82,608,38,ink);
+            actions=Label(root,bottom,0,82,600,34,"",17,sea);
+            interaction=Box(root,bottom,0,125,356,34,ink);
+            prompt=Label(interaction.transform,mid,0,0,350,33,"",16,ivory);
             noticePanel=Box(root,upper,0,-43,294,39,ink);
             toast=Label(noticePanel.transform,mid,0,0,294,39,"",17,amber);
             defeat=Label(root,mid,0,0,570,100,"余烬未熄   /   返回篝火",31,ivory);
@@ -138,6 +148,18 @@ namespace Ember
             defeat.outlineColor=ink;
             var pause = Box(root,mid,0,0,420,188,ink);
             menu=Label(pause.transform,mid,0,0,404,176,"<size=32>旅途暂停</size>\n\nEsc   继续冒险          Q   退出游戏",18,amber);
+            packPanel=Box(root,mid,0,0,802,540,Hex("0b212b",.99f));
+            var panel=packPanel.transform;
+            Box(panel,mid,0,268,802,4,amber);
+            Label(panel,mid,-228,220,270,55,"行者背包",30,amber,TextAlignmentOptions.Left);
+            totals=Label(panel,mid,138,218,460,42,"",17,sea);
+            Box(panel,mid,0,181,730,1,Hex("425760"));
+            for (int i=0;i<rows.Length;i++)
+                rows[i]=Label(panel,mid,-210,151-i*35,300,34,"",18,ivory,TextAlignmentOptions.Left);
+            Box(panel,mid,151,0,416,340,Hex("15333d"));
+            details=Label(panel,mid,154,0,362,318,"",17,pale,TextAlignmentOptions.Left);
+            Label(panel,mid,0,-224,744,36,"W S   选择                 Enter   装备 / 卸下                 B / Esc   返回",17,amber);
+            packPanel.gameObject.SetActive(false);
             Notice("余烬之境    /    林间哨所",1.6f);
         }
 
@@ -156,9 +178,41 @@ namespace Ember
             expiry[i] = game.Now + .58f;
         }
 
+        string Cooldown(int slot)
+        {
+            float left=game.Remaining(slot);
+            return left>0 ? $" {left:0.0}s" : "";
+        }
+
+        void DrawPack()
+        {
+            var bag=game.Bag;
+            int w=bag.Weapon;
+            actions.text=$"{bag.Items[w].Name}       右键  {skills[2*w]}{Cooldown(1)}       C  {skills[2*w+1]}{Cooldown(2)}       B  背包";
+            packPanel.gameObject.SetActive(game.Browsing);
+            if (!game.Browsing) return;
+            totals.text=$"攻击 +{bag.Attack}      生命上限 {game.player.MaxHP}      步速 {game.rules.walk+bag.Speed:0.0} m/s";
+            int index=game.Selected;
+            for (int i=0;i<rows.Length;i++)
+            {
+                var gear=bag.Items[i];
+                rows[i].color=i==index ? amber : gear.Owned ? ivory : Hex("91a7ab");
+                string state=bag.Equipped(gear)==gear ? "已装备" : gear.Owned ? "背包中" : "未拾取";
+                rows[i].text=$"{(i==index ? ">" : " ")}   {gear.Name}     {state}";
+            }
+            var item=bag.Items[index];
+            var current=bag.Equipped(item);
+            string info=index<3 ?
+                $"右键   {skills[2*index]}\n{effects[2*index]}\n\nC   {skills[2*index+1]}\n{effects[2*index+1]}" :
+                $"{item.Stats}\n\n同部位装备\n"+(current==null ? "空" : current.Name+"\n"+current.Stats);
+            string hint=item.Owned ? "" : index<3 ? "篝火旁按 F 拾取" : index==7 || index==9 ? "击败余烬卫士后拾取" : "击败石道斥候后拾取";
+            details.text=$"<size=26><color=#FFD17C>{item.Name}</color></size>\n\n{info}\n\n<color=#50DCCA>{hint}</color>";
+        }
+
         void LateUpdate()
         {
             if (!root) return;
+            DrawPack();
             var hero = game.player;
             float hp=(float)hero.HP/hero.MaxHP;
             health.rectTransform.localScale=new Vector3(hp,1,1);
@@ -169,8 +223,9 @@ namespace Ember
             noticePanel.gameObject.SetActive(game.Now < toastUntil && hero.Alive);
             quest.text = !game.Elite.Alive ? "哨所已夺回   ·   可在篝火重战" :
                 hero.Position.z >= game.rules.arenaZ ? "击败余烬卫士" : "穿过石门，挑战余烬卫士";
-            interaction.gameObject.SetActive(hero.Alive && (game.CloseToFire || !game.Elite.Alive));
-            prompt.text = game.CloseToFire && hero.Alive ? "[ R ]   篝火重燃   ·   刷新本区敌人" :
+            var drop=game.Bag.Nearby;
+            interaction.gameObject.SetActive(hero.Alive && (drop!=null || game.CloseToFire || !game.Elite.Alive));
+            prompt.text = drop!=null ? "[ F ]   拾取 "+drop.Name : game.CloseToFire && hero.Alive ? "[ R ]   篝火重燃   ·   刷新本区敌人" :
                 !game.Elite.Alive ? "返回篝火按 R 重战     /     Esc 暂停" : "";
             for (int i=0;i<2;i++)
             {
@@ -187,9 +242,9 @@ namespace Ember
                 bars[i].gameObject.SetActive(u.Alive && p.z > 0 && p.x>0 && p.x<1 && p.y<1 && p.y>0);
                 bars[i].rectTransform.anchoredPosition=new Vector2(p.x*scale.x,p.y*scale.y);
                 fills[i].rectTransform.localScale=new Vector3((float)u.HP/u.MaxHP,1,1);
-                tellPlates[i].gameObject.SetActive(u.elite || e.Winding);
-                tellPlates[i].color=e.Winding ? danger : ink;
-                tells[i].text=e.Winding ? (u.elite ? "蓄力重砸" : "挥击") : u.elite ? "余烬卫士" : "";
+                tellPlates[i].gameObject.SetActive(u.elite || e.Winding || e.Frozen);
+                tellPlates[i].color=e.Frozen ? Hex("1a6371") : e.Winding ? danger : ink;
+                tells[i].text=e.Frozen ? "冻结" : e.Winding ? (u.elite ? "蓄力重砸" : "挥击") : u.elite ? "余烬卫士" : "";
             }
             for (int i=0;i<hits.Length;i++)
             {

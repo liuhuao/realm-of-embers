@@ -11,6 +11,12 @@ namespace Ember.Editor
         internal static readonly string[] Clips =
             { "Idle", "Run", "Slash", "Return", "Cleave", "Evade", "Stagger", "Smash", "Fall" };
 
+        Material OnAssignMaterialModel(Material material, Renderer renderer)
+        {
+            if (!assetPath.StartsWith(Folder+"Resources/")) return null;
+            return AssetDatabase.LoadAssetAtPath<Material>("Assets/Ember/Generated/"+material.name+".mat");
+        }
+
         void OnPreprocessModel()
         {
             if (!assetPath.StartsWith(Folder)) return;

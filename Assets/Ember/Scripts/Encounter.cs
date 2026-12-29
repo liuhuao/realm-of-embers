@@ -5,7 +5,7 @@ using UnityEngine.InputSystem;
 
 namespace Ember
 {
-    public sealed class Encounter : MonoBehaviour
+    public sealed partial class Encounter : MonoBehaviour
     {
         public BattleRules rules;
         public Fighter player;
@@ -20,6 +20,9 @@ namespace Ember
         public float Now { get; private set; }
         public bool Safe => protection > 0 || Blade.Invulnerable;
         public int Living => enemies.Count(e => e.Unit.Alive);
+        public Pack Bag { get; private set; }
+        public bool Browsing { get; private set; }
+        public int Selected { get; private set; }
         CharacterController motor;
         float protection, windupGap, down, dodgeStep;
         bool checking;
@@ -38,6 +41,7 @@ namespace Ember
             motor = player.GetComponent<CharacterController>();
             Blade = new BladeState(rules);
             cameraRig.Snap();
+            Bag = new Pack(this);
             hud.Bind(this);
             checking = Environment.GetCommandLineArgs().Contains("-emberCheck");
             if (checking)
@@ -57,6 +61,19 @@ namespace Ember
             var key = Keyboard.current;
             var mouse = Mouse.current;
             if (key == null || mouse == null) return;
+            if (!Paused && player.Alive && (key.bKey.wasPressedThisFrame || Browsing && key.escapeKey.wasPressedThisFrame))
+            {
+                TogglePack();
+                return;
+            }
+            if (Browsing)
+            {
+                int step = key.downArrowKey.wasPressedThisFrame || key.sKey.wasPressedThisFrame ? 1 :
+                    key.upArrowKey.wasPressedThisFrame || key.wKey.wasPressedThisFrame ? -1 : 0;
+                Selected = (Selected+step+Bag.Items.Length)%Bag.Items.Length;
+                if (key.enterKey.wasPressedThisFrame) Bag.Equip(Bag.Items[Selected]);
+                return;
+            }
             if (key.escapeKey.wasPressedThisFrame)
             {
                 Paused = !Paused;
@@ -68,18 +85,34 @@ namespace Ember
                 return;
             }
             if (!Application.isFocused && !Application.isBatchMode) return;
+            if (player.Alive && key.fKey.wasPressedThisFrame) Bag.Collect();
+            int skill = mouse.rightButton.wasPressedThisFrame ? 1 : key.cKey.wasPressedThisFrame ? 2 : 0;
             float turn = (key.eKey.isPressed ? 1 : 0) - (key.qKey.isPressed ? 1 : 0);
             cameraRig.Orbit(mouse.middleButton.isPressed ? mouse.delta.ReadValue().x*.23f : turn*108*Time.deltaTime,
                 Mathf.Clamp(mouse.scroll.ReadValue().y,-1,1)*1.18f);
             Vector3 dir = new Vector3((key.dKey.isPressed ? 1 : 0) - (key.aKey.isPressed ? 1 : 0),0,
                 (key.wKey.isPressed ? 1 : 0) - (key.sKey.isPressed ? 1 : 0));
             Step(cameraRig.Yaw * dir.normalized,cameraRig.Aim(mouse.position.ReadValue()),key.leftShiftKey.isPressed,
-                mouse.leftButton.wasPressedThisFrame,key.spaceKey.wasPressedThisFrame,key.rKey.wasPressedThisFrame,Time.deltaTime);
+                mouse.leftButton.wasPressedThisFrame,key.spaceKey.wasPressedThisFrame,key.rKey.wasPressedThisFrame,Time.deltaTime,skill);
         }
 
-        public void Step(Vector3 motion, Vector3 aim, bool sprint, bool strike, bool dodge, bool reset, float dt)
+        public void TogglePack()
         {
+            if (!Browsing && Blade.Action!=BladeState.Phase.Free)
+            {
+                hud.Notice("动作结束后可打开背包");
+                return;
+            }
+            if (!Browsing) Selected=Bag.Weapon;
+            Browsing=!Browsing;
+            Time.timeScale=Browsing ? 0 : 1;
+        }
+
+        public void Step(Vector3 motion, Vector3 aim, bool sprint, bool strike, bool dodge, bool reset, float dt, int skill=0)
+        {
+            if (Paused || Browsing) return;
             Now += dt;
+            if (skill!=0 && (Remaining(skill)>0 || Blade.Action!=BladeState.Phase.Free)) skill=0;
             windupGap -= dt;
             protection -= dt;
             if (!player.Alive)
@@ -94,8 +127,8 @@ namespace Ember
                 windupGap = 0;
                 hud.Notice("余烬重燃   /   敌人已刷新");
             }
-            Blade.Tick(dt,strike,dodge);
-            var travel = motion * (sprint ? rules.sprint : rules.walk) * dt;
+            Blade.Tick(dt,strike,dodge,Bag.Weapon,skill);
+            var travel = motion * ((sprint ? rules.sprint : rules.walk)+Bag.Speed) * dt;
             switch (Blade.Action)
             {
                 case BladeState.Phase.Dodge:
@@ -114,10 +147,18 @@ namespace Ember
                     if (Blade.Started)
                     {
                         player.Face(Assist(aim));
-                        player.Play(strikes[Blade.Cut],clipSeconds[Blade.Cut]/rules.length[Blade.Cut],true);
+                        if (Bag.Weapon==1) player.Play("Idle");
+                        else
+                        {
+                            int pose=Bag.Weapon==2 ? 2 : Blade.Cut;
+                            player.Play(strikes[pose],clipSeconds[pose]/Blade.Duration,true);
+                        }
+                        if (Blade.Skill!=0) ready[Blade.Skill]=Now+(Blade.Skill==1 ? rules.skillDelay : rules.defenseDelay);
                     }
                     travel *= .21f;
                     if (Blade.HitNow) Swing();
+                    if (Bag.Weapon==1 && Blade.Skill==2)
+                        travel=-player.Forward*(rules.retreat*dt/Blade.Duration);
                     break;
                 default:
                     if (motion.sqrMagnitude > .01f)
@@ -128,7 +169,9 @@ namespace Ember
                     else player.Play("Idle");
                     break;
             }
-            player.trail.emitting = Blade.Action == BladeState.Phase.Strike && Blade.Progress > .215f && Blade.Progress < .733f;
+            player.Draw = Bag.Weapon!=0 && Blade.Action==BladeState.Phase.Strike ?
+                Mathf.Clamp01(Mathf.Min(Blade.Progress*3,(1-Blade.Progress)*2)) : 0;
+            player.trail.emitting = Bag.Weapon==0 && Blade.Action == BladeState.Phase.Strike && Blade.Progress > .215f && Blade.Progress < .733f;
             motor.Move(travel + (recoil + Vector3.down * 2)*dt);
             recoil = Vector3.MoveTowards(recoil,Vector3.zero,dt*29);
             foreach (var enemy in enemies) enemy.Tick(this,dt);
@@ -140,36 +183,27 @@ namespace Ember
             var direction = desired;
             foreach (var e in enemies)
             {
-                if (!e.Unit.Alive) continue;
+                if (!Target(e)) continue;
                 var delta = Vector3.ProjectOnPlane(e.Unit.Position - player.Position,Vector3.up);
                 float angle = Vector3.Angle(desired,delta);
-                if (angle >= best || delta.magnitude > rules.bladeReach+.6f || !Field.Clear(player.Position,e.Unit.Position)) continue;
+                if (angle >= best || delta.magnitude > Reach+.6f) continue;
                 best = angle;
                 direction = delta;
             }
             return direction;
         }
 
-        void Swing()
-        {
-            foreach (var e in enemies)
-            {
-                if (!e.Unit.Alive) continue;
-                var delta = Vector3.ProjectOnPlane(e.Unit.Position - player.Position,Vector3.up);
-                if (delta.magnitude > rules.bladeReach + (e.Unit.elite ? .43f : 0) ||
-                    Vector3.Angle(player.Forward,delta) > rules.halfAngle[Blade.Cut] ||
-                    !Field.Clear(player.Position,e.Unit.Position)) continue;
-                int damage = rules.damage[Blade.Cut];
-                e.Wound(damage);
-                hud.Damage(e.Unit,damage);
-                cameraRig.Impact(Blade.Cut == 2 ? .107f : .054f);
-                if (!e.Unit.Alive && e.Unit.elite) hud.Notice("哨所夺回   /   精英已击败",4f);
-            }
-        }
-
         public void TakeHit(int amount)
         {
             if (!player.Alive || Safe) return;
+            if (Now<guardUntil && Bag.Weapon==0)
+            {
+                guardUntil=0;
+                protection=.46f;
+                Burst(player.Position,rules.spinRadius,rules.counter);
+                hud.Notice("反击成功");
+                return;
+            }
             player.Hurt(amount);
             protection = .46f;
             recoil = -player.Forward * 2.1f;

@@ -35,6 +35,28 @@ MonoBehaviour:
   - 54
   bladeReach: 2.26
   assistDegrees: 11
+  bowReach: 9
+  staffReach: 7
+  bowTime: 0.55
+  staffTime: 0.84
+  bowRelease: 0.24
+  staffRelease: 0.48
+  spinRadius: 3.6
+  counterWindow: 0.85
+  retreat: 2.8
+  blastRadius: 2.6
+  frostRadius: 4
+  freezeTime: 1.6
+  skillDelay: 4
+  defenseDelay: 6
+  arrow: 32
+  bolt: 52
+  spin: 46
+  counter: 76
+  pierce: 61
+  retreatShot: 36
+  fireball: 78
+  frost: 38
   soldierHP: 55
   soldierDamage: 13
   notice: 5.45

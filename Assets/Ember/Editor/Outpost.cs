@@ -378,8 +378,19 @@ namespace Ember.Editor
                 Require(u.body.avatar && u.body.runtimeAnimatorController.animationClips.Length==9,"clips "+u.name);
                 Require(u.weapon && u.weapon.GetComponentInChildren<Renderer>() && u.trail,"weapon "+u.name);
                 Require(u.GetComponentsInChildren<Renderer>().All(r=>r.sharedMaterials.All(m=>m && m.shader)),"materials "+u.name);
-                var hand=u.body.GetComponentsInChildren<Transform>().Single(t=>t.name=="PalmR");
+                var bones=u.body.GetComponentsInChildren<Transform>();
+                Require(bones.Any(t=>t.name=="FootL") && bones.Any(t=>t.name=="FootR"),"feet "+u.name);
+                var hand=bones.Single(t=>t.name=="PalmR");
                 Require(Vector3.Distance(hand.position,u.weapon.position)<.002f,"grip "+u.name);
+            }
+            foreach (string name in new[]{"Longbow","Staff","Crown","Visor","Mantle","Cuirass","Greave","Ember","Dew","Loot"})
+            {
+                var model=AssetDatabase.LoadAssetAtPath<GameObject>(RigImport.Folder+"Resources/"+name+".fbx");
+                Require(model && !model.GetComponentInChildren<Collider>(),"gear "+name);
+                var mesh=model.GetComponentInChildren<MeshFilter>().sharedMesh;
+                Require(mesh.normals.Length==mesh.vertexCount && mesh.bounds.size.magnitude<2.5f,"mesh "+name);
+                Require(model.GetComponentInChildren<Renderer>().sharedMaterials.All(m=>m &&
+                    AssetDatabase.GetAssetPath(m).StartsWith(Art)),"gear palette "+name);
             }
             Require(game.field.barriers.Length>20 && game.field.fire,"level");
             var ground=game.field.floor.transform.Find("Island").GetComponentInChildren<Renderer>().bounds;

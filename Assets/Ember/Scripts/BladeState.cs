@@ -12,14 +12,17 @@ namespace Ember
         public bool HitNow { get; private set; }
         public bool Started { get; private set; }
         public bool Invulnerable => Action == Phase.Dodge && elapsed < rules.iframe;
-        public float Progress => elapsed / rules.length[Cut];
+        public float Duration { get; private set; }
+        public float Progress => Action==Phase.Strike ? elapsed / Duration : 0;
+        public int Skill { get; private set; }
+        float release;
 
         readonly BattleRules rules;
         float elapsed, chain;
         bool buffered, struck;
         public BladeState(BattleRules rules) => this.rules = rules;
 
-        public void Tick(float dt, bool attack, bool dodge)
+        public void Tick(float dt, bool attack, bool dodge, int weapon=0, int skill=0)
         {
             HitNow = Started = false;
             if (Charges < 2)
@@ -39,14 +42,14 @@ namespace Ember
             }
             if (Action == Phase.Strike)
             {
-                buffered |= attack;
-                if (!struck && elapsed >= rules.hitAt[Cut])
+                buffered |= attack && skill==0;
+                if (!struck && elapsed >= release)
                 {
                     HitNow = struck = true;
                     return;
                 }
-                if (!struck || elapsed < rules.hitAt[Cut] + .049f) return;
-                if (elapsed >= rules.length[Cut] || (buffered && Progress >= .77f))
+                if (!struck || elapsed < release + .049f) return;
+                if (elapsed >= Duration || (weapon==0 && Skill==0 && buffered && Progress >= .77f))
                 {
                     Action = Phase.Free;
                     attack = buffered;
@@ -64,10 +67,13 @@ namespace Ember
                 elapsed = 0;
                 Started = true;
             }
-            else if (Action == Phase.Free && attack)
+            else if (Action == Phase.Free && (attack || skill!=0))
             {
-                Cut = chain > 0 ? (Cut + 1) % 3 : 0;
-                chain = rules.chainWindow;
+                Skill = skill;
+                Cut = weapon==0 && skill==0 && chain > 0 ? (Cut + 1) % 3 : 0;
+                chain = weapon==0 && skill==0 ? rules.chainWindow : 0;
+                Duration = weapon==1 ? rules.bowTime : weapon==2 ? rules.staffTime : rules.length[Cut];
+                release = weapon==1 ? rules.bowRelease : weapon==2 ? rules.staffRelease : rules.hitAt[Cut];
                 Action = Phase.Strike;
                 struck = false;
                 elapsed = 0;

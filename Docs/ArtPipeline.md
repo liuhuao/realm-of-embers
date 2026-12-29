@@ -9,6 +9,7 @@
 | 玩家 | Warden.blend | Warden.fbx，双脚中点在地面 |
 | 普通怪与精英 | Hollow.blend、Sentinel.blend | 各自同名 FBX，共用同一套骨骼命名，精英在场景放大 |
 | 可拆卸武器 | Armory.blend | Starblade、Maul，握柄中心为局部原点，刃尖沿长轴 |
+| 第二阶段装备 | Equipment.blend | Models/Resources 下的弓杖、头盔、胸甲、护胫、饰品和掉落标记，按掌心或各自骨骼原点挂接 |
 | 场景套件 | Outpost.blend | 树、岩石、野花、石墙、石柱、木箱、篝火、路面和岛体，地面接触点为基准 |
 
 源文件按用途分组，工程中每件可替换模型单独导出。新名称使用英文 PascalCase。场景套件和武器在源文件中为便于查看而铺开，逐件导出时将物体放回局部原点，不把陈列坐标写进 FBX。注意保留 Unity 现有 .meta。

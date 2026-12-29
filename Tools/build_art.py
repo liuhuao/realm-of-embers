@@ -1,4 +1,5 @@
 """Run with Blender in background. All meshes in local metres, Blender -Y forward."""
+import sys
 import math
 import random
 from pathlib import Path
@@ -31,7 +32,8 @@ palette = {
     "Fern":"3e7759", "Grass":"6b9956", "Bloom":"ffd873", "Petal":"ffd4b9",
     "Lake":"306c7b", "Foam":"84ced0"
 }
-(MODELS / "Palette.csv").write_text("".join(f"{key},{value}\n" for key,value in palette.items()), encoding="utf-8")
+if "--phase2" not in sys.argv:
+    (MODELS / "Palette.csv").write_text("".join(f"{key},{value}\n" for key,value in palette.items()), encoding="utf-8")
 materials = {}
 for key, value in palette.items():
     mat = bpy.data.materials.new(key)
@@ -179,6 +181,7 @@ def skeleton():
         joint('Palm'+side,(x,-.21,.77),'Elbow'+side)
         joint('Leg'+side,(sign*.148,0,.68),'Hips')
         joint('Shin'+side,(sign*.148,-.013,.36),'Leg'+side)
+        joint('Foot'+side,(sign*.148,0,.13),'Shin'+side)
     joint('SwordAim',(-.34,-.61,.83),'PalmR')
     joint('SwordUp',(-.34,-.21,1.02),'PalmR')
     bpy.ops.object.mode_set(mode='OBJECT')
@@ -188,12 +191,20 @@ def animate(rig):
     # degrees. Bone axes are expressed in the character's local rest frame.
     def pose(t, lift=0, lean=0, yaw=0, swing=0, fold=0, reach=0, step=0, roll=0, fall=0):
         angles={'Hips':(fall,0,0),'Spine':(lean,roll,yaw),'Head':(-lean*.4,-roll*.3,-yaw*.42),
-                'Cloak':(13+abs(step)*.47+max(0,lean),0,0),
+                'Cloak':(16+abs(step)*.38+max(0,lean)*.62,-roll*.42,-yaw*.37-step*.16),
                 'ArmR':(swing-6-step*.65,12+reach,0),'ElbowR':(fold,0,0),
-                'PalmR':(-swing*.46-fold*.46+4,0,yaw*.46),
+                'PalmR':(min(46,-swing*.41-fold*.38+4+step*.24),-reach*.32,yaw*.28),
                 'ArmL':(step*.72-5+abs(yaw)*.52,-12,0),'ElbowL':(-12-abs(step)*.34,0,0),
                 'LegR':(step-abs(yaw)*.36,5,0),'LegL':(-step-abs(yaw)*.36,-5,0),
                 'ShinL':(max(0,step)*.84+abs(yaw)*.29,0,0),'ShinR':(max(0,-step)*.84+abs(yaw)*.29,0,0)}
+        # Bend at the knees when lowering the hips and keep the planted sole level.
+        bend=math.degrees(math.acos(max(.58,1+min(0,lift)/.55))) if not fall else 0
+        for side,phase in [('L',step),('R',-step)]:
+            thigh=angles['Leg'+side][0]-bend
+            knee=angles['Shin'+side][0]+2*bend
+            angles['Leg'+side]=(thigh,angles['Leg'+side][1],0)
+            angles['Shin'+side]=(knee,0,0)
+            angles['Foot'+side]=(-thigh-knee+max(0,phase)*.32,-angles['Leg'+side][1],0)
         for name,xyz in angles.items():
             b=rig.pose.bones[name]
             q=b.bone.matrix_local.to_quaternion()
@@ -240,8 +251,10 @@ def character(kind):
         bone='Leg'+side
         rod((x,0,.69),(x,-.015,.34),.119,'Ink',8,.096)
         bone='Shin'+side
+        bone='Foot'+side
         box((x,-.066,.104),(.231,.36,.208),'Leather' if hero else 'Ink',bevel=.054)
         box((x,-.165,.127),(.245,.167,.155),plate,bevel=.04)
+        bone='Shin'+side
         loft((x,0,0),[(.13,.116,.119),(.34,.125,.122),(.366,.105,.105)],'Iron')
         loft((x,0,0),[(.265,.13,.13),(.306,.133,.135)],trim)
         x=s*.34
@@ -250,9 +263,11 @@ def character(kind):
         rad=.209 if chief else .15
         loft((x,0,1.1),[(-.081,rad,rad*1.12),(.034,rad*1.1,rad*1.19),(.14,rad*.46,rad*.55)],plate,7)
         rod((x,0,1.003),(x,0,1.052),rad*1.14,trim,7)
+        loft((x,0,1.1),[(.045,rad*1.06,rad*1.16),(.076,rad*.91,rad*1.01)],trim,7)
         if chief:
             rod((x,0,1.2),(x+s*.17,0,1.49),.083,trim,5,.005)
         bone='Elbow'+side
+        rod((x,-.155,.803),(x,-.204,.773),.094,plate,8,.083)
         rod((x,-.03,.924),(x,-.18,.789),.115,'Iron',7,.09)
         rod((x,-.109,.857),(x,-.16,.807),.116,trim)
         bone='Palm'+side
@@ -300,6 +315,58 @@ def character(kind):
 
 for name in ('Warden','Hollow','Sentinel'):
     character(name)
+
+def equipment():
+    global MODELS
+    original=MODELS
+    MODELS=original/'Resources'
+    MODELS.mkdir(exist_ok=True)
+    start('Longbow')
+    for sign in [-1,1]:
+        rod((0,0,0),(0,0,.19*sign),.04,'Leather')
+        rod((0,0,.17*sign),(0,.08,.49*sign),.055,'Gold',7,.039)
+        rod((0,.08,.49*sign),(0,.31,.76*sign),.04,'Azure',7,.021)
+        rod((0,.31,.76*sign),(0,.255,.87*sign),.037,'Sun',6,.003)
+        rod((0,.31,.76*sign),(0,.31,0),.008,'Rune')
+    export().location.x=-2
+    start('Staff')
+    rod((0,0,-.61),(0,0,.78),.038,'Leather',8,.055)
+    for z in [-.6,.22,.68,.76]:
+        rod((0,0,z),(0,0,z+.05),.065,'Gold')
+    for sign in [-1,1]:
+        rod((0,0,.76),(.17*sign,0,.94),.054,'Sun')
+        rod((.17*sign,0,.94),(.12*sign,0,1.12),.046,'Gold',6,.004)
+    diamond((0,0,1),.115,.205,'Rune')
+    export().location.x=-1
+    for i,color in enumerate(['Fire','Jade']):
+        start(['Crown','Visor'][i])
+        loft((0,0,0),[(.26,.335,.35),(.33,.326,.34)],'Gold' if not i else 'Iron',10)
+        for sign in [-1,1]:
+            rod((.27*sign,0,.28),(.47*sign,.07,.55-i*.18),.085,color,6,.005)
+        export().location.x=i
+        start(['Mantle','Cuirass'][i])
+        loft((0,0,0),[(-.06,.268,.203),(.23,.36,.269),(.32,.317,.251)],'Wine' if not i else 'Iron',10)
+        diamond((0,-.282,.195),.124,.14,color)
+        export().location=(i,1,0)
+        start(['Ember','Dew'][i])
+        diamond((0,.155,-.436),.14,.206,color)
+        diamond((0,.19,-.436),.07,.124,'Sun')
+        export().location=(i,2,0)
+    start('Greave')
+    loft((0,0,0),[(-.181,.135,.135),(-.065,.15,.15),(.017,.14,.145)],'Jade')
+    export().location.x=2
+    start('Loot')
+    diamond((0,0,.48),.18,.31,'Sun')
+    diamond((0,-.05,.48),.108,.205,'Rune')
+    rod((0,0,.015),(0,0,.22),.023,'Gold')
+    export().location=(2,1,0)
+    save('Equipment')
+    clear()
+    MODELS=original
+
+equipment()
+if '--phase2' in sys.argv:
+    sys.exit(0)
 
 def weapon(name):
     start(name)

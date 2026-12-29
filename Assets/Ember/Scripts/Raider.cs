@@ -34,8 +34,17 @@ namespace Ember
             ResetEnemy();
         }
 
+        public bool Frozen => frozen>0 && Unit.Alive;
+        float frozen;
+        public void Freeze(float seconds)
+        {
+            frozen = seconds;
+            Unit.body.speed = 0;
+        }
+
         public void ResetEnemy()
         {
+            frozen = 0;
             agent.enabled = false;
             Unit.ResetBody();
             agent.enabled = true;
@@ -82,6 +91,14 @@ namespace Ember
 
         public void Tick(Encounter game, float dt)
         {
+            if (Frozen)
+            {
+                frozen -= dt;
+                agent.isStopped = true;
+                if (frozen > 0) return;
+                Unit.body.speed = Winding ? .865f/delay : 1;
+                nextPath = 0;
+            }
             timer -= dt;
             nextPath -= dt;
             if (mode == Mode.Down)
@@ -126,6 +143,7 @@ namespace Ember
                 diff.y = 0;
                 if (diff.magnitude <= Radius + .17f && Field.Clear(Unit.Position, target))
                     game.TakeHit(Unit.elite ? rules.eliteDamage : rules.soldierDamage);
+                if (!Unit.Alive) return;
                 mode = Mode.Recover;
                 timer = Unit.elite ? .98f : .82f;
                 return;

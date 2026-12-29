@@ -62,9 +62,9 @@ namespace Ember
             Debug.Log($"TRIAL OK {text} hero {hero.Position} hp={hero.HP}");
         }
 
-        void Frame(Vector3 direction = default, bool attack=false, bool roll=false, bool reset=false, Fighter aim=null)
+        void Frame(Vector3 direction = default, bool attack=false, bool roll=false, bool reset=false, Fighter aim=null,int skill=0)
         {
-            game.Step(direction,aim ? (aim.Position-hero.Position).normalized : hero.Forward,true,attack,roll,reset,Time.deltaTime);
+            game.Step(direction,aim ? (aim.Position-hero.Position).normalized : hero.Forward,true,attack,roll,reset,Time.deltaTime,skill);
             samples++;
             sampleSeconds+=Time.unscaledDeltaTime;
         }
@@ -77,7 +77,15 @@ namespace Ember
             Directory.CreateDirectory(folder);
             var path=Path.Combine(folder,title+".png");
             var cam=game.cameraRig.view;
+            bool close=title.StartsWith("detail");
+            cam.transform.GetPositionAndRotation(out var position,out var rotation);
+            if (close)
+            {
+                cam.transform.position=hero.Position+hero.transform.TransformDirection(new Vector3(1.9f,1.62f,3.1f));
+                cam.transform.LookAt(hero.Position+Vector3.up);
+            }
             var hud=game.hud.GetComponentInChildren<Canvas>();
+            hud.enabled=!close;
             hud.renderMode=RenderMode.ScreenSpaceCamera;
             hud.worldCamera=cam;
             hud.planeDistance=1;
@@ -93,6 +101,8 @@ namespace Ember
             RenderTexture.active=previous;
             RenderTexture.ReleaseTemporary(dest);
             hud.renderMode=RenderMode.ScreenSpaceOverlay;
+            hud.enabled=true;
+            cam.transform.SetPositionAndRotation(position,rotation);
             Debug.Log("SHOT "+path);
 #endif
         }
@@ -155,34 +165,82 @@ namespace Ember
             Frame(reset:true);
             yield return null;
             Check(game.Living==5,"manual refresh");
-            if (Environment.GetCommandLineArgs().Contains("-clearRoad"))
+            var args=Environment.GetCommandLineArgs();
+            int weapon=args.Contains("-bow") ? 1 : args.Contains("-staff") ? 2 : 0;
+            var bag=game.Bag;
+            bag.Collect();
+            bag.Collect();
+            bag.Equip(bag.Items[weapon]);
+            Check(bag.Items[1].Owned && bag.Items[2].Owned && bag.Weapon==weapon,"camp loot and weapon "+weapon);
+            for (int i=0;i<15;i++) { Frame(); yield return null; }
+            Check(Vector3.Distance(hero.weapon.position,hero.Palm.position)<.002f,"equipped grip");
+            game.TogglePack();
+            yield return null;
+            Shot("05-pack");
+            game.TogglePack();
+            Shot("detail-weapon");
+            bool clearRoad = Environment.GetCommandLineArgs().Contains("-clearRoad");
+            if (clearRoad)
             {
+                bool primary=false, posed=false;
                 until=game.Now+22;
                 while (hero.Alive && game.Living>1 && game.Now<until)
                 {
                     var foe=game.enemies.Where(e=>e.Unit.Alive && !e.Unit.elite)
                         .OrderBy(e=>(e.Unit.Position-hero.Position).sqrMagnitude).First().Unit;
                     var gap=foe.Position-hero.Position;
-                    Frame(gap.magnitude>1.53f ? gap.normalized : Vector3.zero,gap.magnitude<2.14f,aim:foe);
+                    float range=weapon==0 ? 2.14f : 5.2f;
+                    int skill=game.Remaining(1)<=0 ? 1 : 0;
+                    bool attack=gap.magnitude<range && Field.Clear(hero.Position,foe.Position);
+                    int hp=foe.HP;
+                    Frame(attack ? Vector3.zero : gap.normalized,attack,aim:foe,skill:attack ? skill : 0);
+                    if (game.Blade.HitNow && game.Blade.Skill==1 && foe.HP<hp) primary=true;
+                    if (!posed && game.Blade.Progress>.35f)
+                    {
+                        Shot("detail-action");
+                        posed=true;
+                    }
                     yield return null;
                 }
+                Check(primary,"primary skill hit");
                 Check(hero.Alive && game.Living==1 && game.Elite.Alive,"all soldiers cleared");
+                while (game.Blade.Action!=BladeState.Phase.Free) { Frame(); yield return null; }
+                foreach (var item in bag.Items.Where(i=>i.Drop).ToArray())
+                {
+                    if (item.Owned) continue;
+                    if (bag.Nearby!=item)
+                    {
+                        var point=item.Drop.transform.position;
+                        yield return Walk(point.x,point.z);
+                    }
+                    while (bag.Nearby!=null) bag.Collect();
+                }
+                Check(bag.Items.Count(i=>i.Owned)==8,"collected soldier drops");
+                for (int i=3;i<=6;i++) bag.Equip(bag.Items[i]);
+                for (int i=0;i<14;i++) { Frame(); yield return null; }
+                Shot("detail-armour");
+                for (int i=0;i<6;i++) bag.Equip(bag.Items[8]);
+                Check(hero.MaxHP==game.rules.health+53 && bag.Attack==0,"swap and remove without stacking");
+                bag.Equip(bag.Items[4]);
+                bag.Equip(bag.Items[6]);
+                Check(hero.MaxHP==game.rules.health && bag.Attack==0,"base stats restored");
                 var guard=game.enemies.Single(e=>e.Unit.elite);
                 Check(!guard.Engaged,"elite waits for approach");
-                yield return Walk(0,5.11f);
-                yield return Walk(0,9.62f);
-                Check(guard.Engaged,"main road reaches elite");
-                Exit(errors==0?0:1);
-                yield break;
             }
-            yield return Walk(6.2f,-12.5f);
-            yield return Walk(9.78f,-11.1f);
-            yield return Walk(9.78f,2.54f);
-            yield return Walk(5.34f,4.88f);
+            else
+            {
+                yield return Walk(6.2f,-12.5f);
+                yield return Walk(9.78f,-11.1f);
+                yield return Walk(9.78f,2.54f);
+                yield return Walk(5.34f,4.88f);
+            }
             yield return Walk(0,5.11f);
             yield return Walk(0,9.62f);
-            Check(game.Living==5 && hero.Alive && game.enemies.All(e=>e.Unit.elite || !e.Engaged),"bypass to sentinel");
             var elite=game.enemies.Single(e=>e.Unit.elite);
+            if (clearRoad)
+                Check(elite.Engaged,"main road reaches elite");
+            else
+                Check(game.Living==5 && hero.Alive && game.enemies.All(e=>e.Unit.elite || !e.Engaged),"bypass to sentinel");
             until=game.Now+4;
             while (!elite.Winding && game.Now<until) { Frame(); yield return null; }
             Check(elite.Winding,"sentinel telegraph");
@@ -196,16 +254,61 @@ namespace Ember
             yield return null;
             while(elite.Winding) { Frame(); yield return null; }
             Check(before==hero.HP && game.Blade.Charges==1,"dodge incoming smash");
+            if (clearRoad)
+            {
+                until=game.Now+5;
+                while (!elite.Winding && game.Now<until) { Frame(); yield return null; }
+                Check(elite.Winding,"second telegraph");
+                float respond=game.Now+.24f;
+                while (game.Now<respond) { Frame(); yield return null; }
+                var origin=hero.Position;
+                int hp=game.Elite.HP;
+                Frame(aim:game.Elite,skill:2);
+                yield return null;
+                until=game.Now+1;
+                while (game.Now<until) { Frame(); yield return null; }
+                Check(game.Elite.HP<hp && hero.HP==before,"secondary skill hit and defended");
+                if (weapon==1) Check(Vector3.Distance(origin,hero.Position)>2,"retreat moved player");
+                if (weapon==2) Check(elite.Winding && game.Elite.body.speed==0,"ice delayed smash");
+            }
             until=game.Now+18;
             while (game.Elite.Alive && hero.Alive && game.Now<until)
             {
                 var delta=game.Elite.Position-hero.Position;
-                Frame(delta.magnitude>1.93f ? delta.normalized : Vector3.zero,delta.magnitude<2.36f,aim:game.Elite);
+                float range=weapon==0 ? 2.36f : game.Reach-.25f;
+                int skill=clearRoad && game.Remaining(1)<=0 ? 1 : 0;
+                Frame(delta.magnitude>range-.4f ? delta.normalized : Vector3.zero,delta.magnitude<range,
+                    aim:game.Elite,skill:delta.magnitude<range ? skill : 0);
                 yield return null;
             }
-            Check(!game.Elite.Alive && hero.Alive && game.Living==4,"elite won without clearing ordinary enemies");
+            int remaining = clearRoad ? 0 : 4;
+            Check(!game.Elite.Alive && hero.Alive && game.Living==remaining,
+                clearRoad ? "elite defeated after clearing all soldiers" : "elite won without clearing ordinary enemies");
             for (int i=0;i<18;i++) { Frame(); yield return null; }
-            Shot("04-victory");
+            if (clearRoad)
+            {
+                while (game.Blade.Action!=BladeState.Phase.Free) { Frame(); yield return null; }
+                var point=bag.Items[7].Drop.transform.position;
+                yield return Walk(point.x,point.z);
+                bag.Collect();
+                bag.Collect();
+                bag.Equip(bag.Items[3]);
+                bag.Equip(bag.Items[5]);
+                bag.Equip(bag.Items[7]);
+                bag.Equip(bag.Items[9]);
+                Check(bag.Items.All(i=>i.Owned) && Mathf.Abs(bag.Speed-1.3f)<.001f &&
+                    hero.MaxHP==game.rules.health+20 && bag.Attack==9,"ten items and post combat stats");
+                yield return null;
+                Shot("detail-kit");
+                Shot("04-victory");
+                yield return Walk(0,5.11f);
+                yield return Walk(0,-12.4f);
+                Frame(reset:true);
+                Check(game.Living==5 && bag.Items.All(i=>i.Owned && !i.Drop) &&
+                    bag.Attack==9 && hero.MaxHP==game.rules.health+20 && bag.Weapon==weapon,
+                    "refresh preserves gear without duplicate loot");
+            }
+            else Shot("04-victory");
             for (int i=0;i<24;i++) { Frame(); yield return null; }
             Exit(errors==0?0:1);
         }
