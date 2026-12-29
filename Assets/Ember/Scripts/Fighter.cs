@@ -53,12 +53,20 @@ namespace Ember
             HP = Mathf.Max(1,value-missingHealth);
         }
 
+        public void Heal(int amount)
+        {
+            if (!Alive) return;
+            missingHealth = Mathf.Max(0, missingHealth-amount);
+            HP = Mathf.Max(1, MaxHP-missingHealth);
+        }
+
         public void ResetBody()
         {
             gameObject.SetActive(true);
             transform.SetPositionAndRotation(Home, facing);
             missingHealth = 0;
             HP = MaxHP;
+            Draw = 0;
             trail.emitting = false;
             trail.Clear();
             flash = 0;
@@ -95,6 +103,8 @@ namespace Ember
                 Play("Fall");
             }
         }
+
+        internal void RestoreDefeat() => HP=0;
 
         void LateUpdate()
         {

@@ -30,7 +30,7 @@ namespace Ember
             settings.agentRadius = .45f;
             settings.agentHeight = 1.75f;
             settings.agentClimb = .26f;
-            data = NavMeshBuilder.BuildNavMeshData(settings,sources,new Bounds(Vector3.zero,new Vector3(34,10,46)),
+            data = NavMeshBuilder.BuildNavMeshData(settings,sources,new Bounds(floor.bounds.center,new Vector3(34,10,46)),
                 Vector3.zero,Quaternion.identity);
             instance = NavMesh.AddNavMeshData(data);
             if (!instance.valid) throw new System.InvalidOperationException("NavMesh bake failed");

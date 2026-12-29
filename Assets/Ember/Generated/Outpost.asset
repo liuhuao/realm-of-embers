@@ -20,6 +20,7 @@ MonoBehaviour:
   recharge: 2.5
   chainWindow: 1
   health: 100
+  levelHealth: 10
   damage: 140000001700000025000000i
   length:
   - 0.47
@@ -67,3 +68,23 @@ MonoBehaviour:
   arenaZ: 6.7
   approach: 3.3
   smashDelay: 1.04
+  archerHP: 48
+  shotDamage: 15
+  shieldHP: 95
+  bashDamage: 19
+  killHeal: 16
+  shotDelay: 1.12
+  shotRange: 8
+  bashDelay: 0.9
+  blockFactor: 0.4
+  kingHP: 440
+  sweepDamage: 25
+  eruptionDamage: 32
+  kingSpeed: 3.65
+  sweepDelay: 0.88
+  sweepRange: 3.35
+  sweepAngle: 76
+  eruptionDelay: 1.34
+  eruptionRadius: 2.25
+  eruptionReach: 8
+  kingRecovery: 1.15

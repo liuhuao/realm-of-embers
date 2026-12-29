@@ -16,7 +16,7 @@ using Random = UnityEngine.Random;
 namespace Ember.Editor
 {
     [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
-    public static class Outpost
+    public static partial class Outpost
     {
         const string Art = "Assets/Ember/Generated/";
         const string SceneFile = "Assets/Ember/Scenes/Outpost.unity";
@@ -231,20 +231,21 @@ namespace Ember.Editor
             return ctrl;
         }
 
-        static Fighter Unit(string name,string kind,Vector3 pos,float size,bool player=false)
+        static Fighter Unit(string name,string kind,Vector3 pos,float size,bool player=false,string weapon=null)
         {
             var go=Empty(name,null);
             var f=go.AddComponent<Fighter>();
             go.transform.position=pos;
             if (!player) go.transform.rotation=Quaternion.Euler(0,180,0);
-            f.elite=kind=="Sentinel";
+            f.elite=kind=="Sentinel" || kind=="CinderKing";
             var body=Model(kind,go.transform,Vector3.zero,0,size);
             f.body=body.GetComponent<Animator>();
             f.body.runtimeAnimatorController=AnimatorFor(kind);
             f.body.applyRootMotion=false;
             f.body.cullingMode=AnimatorCullingMode.AlwaysAnimate;
             PrefabUtility.RecordPrefabInstancePropertyModifications(f.body);
-            f.weapon=Model(f.elite?"Maul":"Starblade",go.transform,Vector3.zero,0,size*(kind=="Hollow"?.78f:1));
+            float weaponScale=kind=="Hollow" && weapon==null ? .78f : 1;
+            f.weapon=Model(weapon ?? (f.elite?"Maul":"Starblade"),go.transform,Vector3.zero,0,size*weaponScale);
             var bones=body.GetComponentsInChildren<Transform>();
             var palm=bones.Single(t=>t.name=="PalmR");
             var blade=(bones.Single(t=>t.name=="SwordAim").position-palm.position).normalized;
@@ -355,7 +356,7 @@ namespace Ember.Editor
             EditorBuildSettings.scenes=new[]{new EditorBuildSettingsScene(SceneFile,true)};
             PlayerSettings.companyName="Ember Workshop";
             PlayerSettings.productName="EmberRealm";
-            PlayerSettings.bundleVersion="0.1.0";
+            PlayerSettings.bundleVersion="0.4.0";
             PlayerSettings.SetApplicationIdentifier(UnityEditor.Build.NamedBuildTarget.Standalone,"com.emberworkshop.emberrealm");
             AssetDatabase.SaveAssets();
             Debug.Log("OUTPOST scene saved");
@@ -372,6 +373,7 @@ namespace Ember.Editor
         {
             if (EditorSceneManager.GetActiveScene().path!=SceneFile) EditorSceneManager.OpenScene(SceneFile);
             var game=Object.FindAnyObjectByType<Encounter>();
+            VerifyJourney(game.rules);
             Require(game.enemies.Length==5 && game.enemies.Count(e=>e.GetComponent<Fighter>().elite)==1,"enemy layout");
             foreach (var u in Object.FindObjectsByType<Fighter>())
             {
@@ -407,7 +409,7 @@ namespace Ember.Editor
             Require(sword.size.z>1.3f && Mathf.Abs(alignment)>.99f,"blade forward");
             Require(ground.min.z < -17 && ground.max.z > 17,"arena coverage");
             StateTests(game.rules);
-            Debug.Log("OUTPOST VERIFIED "+game.enemies.Length+" enemies, all rigs, mounts and combat rules");
+            Debug.Log("OUTPOST VERIFIED "+game.enemies.Length+" forest and 4 vault enemies, all rigs, mounts and combat rules");
         }
 
         static void Require(bool ok,string label)

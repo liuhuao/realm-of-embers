@@ -11,6 +11,8 @@
 | 可拆卸武器 | Armory.blend | Starblade、Maul，握柄中心为局部原点，刃尖沿长轴 |
 | 第二阶段装备 | Equipment.blend | Models/Resources 下的弓杖、头盔、胸甲、护胫、饰品和掉落标记，按掌心或各自骨骼原点挂接 |
 | 场景套件 | Outpost.blend | 树、岩石、野花、石墙、石柱、木箱、篝火、路面和岛体，地面接触点为基准 |
+| 灰烬王 | CinderKing.blend | CinderKing.fbx，独立王冠和肩甲剪影，复用九段动作，握持双刃斧 |
+| 村庄与地牢 | ColdEmber.blend | Lodge、ColdForge、Envoy、Smith、RuneGate、Vault、TowerShield、SunAxe。前六件以地面为基准，后两件按左右掌心挂接 |
 
 源文件按用途分组，工程中每件可替换模型单独导出。新名称使用英文 PascalCase。场景套件和武器在源文件中为便于查看而铺开，逐件导出时将物体放回局部原点，不把陈列坐标写进 FBX。注意保留 Unity 现有 .meta。
 
@@ -32,4 +34,5 @@
 - 原型使用几何分色和逐面平面投影 UV，模型没有外部贴图依赖。当前 UV 可重叠。需要手绘或烘焙的正式资产另做无重叠展开，并留出贴图间距。
 - 色板见 Assets/Ember/Models/Palette.csv。统一复用同名 URP 材质。护甲与石头靠明暗切面分区，发光仅用于符文、火焰和预警等重点。
 - Tools/build_art.py 是当前程序化建模源。运行前检查工作区差异，并在独立副本中生成。脚本会写出同名 .blend 和 .fbx，手工改过的源文件不可直接覆盖。手工维护的资产可从 Blender 单独导出，保留原点、材质槽名和骨架层级。
+- 第三阶段单独使用 `--python Tools/build_art.py -- --phase3`，由 Tools/journey_art.py 生成静态套件，保留旧色板、模型和场景。Unity 的 `Outpost.BuildJourney` 读取色板材质并装配独立预制体。更新源模型前先保留手工修改。
 - 逐件验收包括正反面法线、比例、离地高度、轮廓、材质、边界、握点、动画和遮挡。用修改剑身后的 FBX 替换测试副本，复核武器挂接和挥击，再决定是否合入。

@@ -10,6 +10,7 @@ namespace Ember
         public float dodgeTime = .35f, iframe = .20f, recharge = 2.5f, chainWindow = 1f;
         [Header("Blade")]
         public int health = 100;
+        public int levelHealth = 10;
         public int[] damage = { 20, 23, 37 };
         public float[] length = { .47f, .46f, .66f };
         public float[] hitAt = { .21f, .205f, .303f };
@@ -44,5 +45,12 @@ namespace Ember
         [Header("Sentinel")]
         public int eliteHP = 325, eliteDamage = 28;
         public float arenaZ = 6.7f, approach = 3.3f, smashDelay = 1.04f;
+        [Header("Vault")]
+        public int archerHP = 48, shotDamage = 15, shieldHP = 95, bashDamage = 19, killHeal = 16;
+        public float shotDelay = 1.12f, shotRange = 8, bashDelay = .9f, blockFactor = .4f;
+        [Header("Cinder King")]
+        public int kingHP = 440, sweepDamage = 25, eruptionDamage = 32;
+        public float kingSpeed = 3.65f, sweepDelay = .88f, sweepRange = 3.35f, sweepAngle = 76;
+        public float eruptionDelay = 1.34f, eruptionRadius = 2.25f, eruptionReach = 8, kingRecovery = 1.15f;
     }
 }

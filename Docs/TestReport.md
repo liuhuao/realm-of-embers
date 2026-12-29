@@ -67,3 +67,41 @@ Windows x64，NVIDIA GeForce RTX 5060 Laptop GPU，Unity 6.7 LTS 6000.7.1f1，Bl
 三次进程均返回 0，日志均为 TRIAL EXIT 0 errors=0。共同前置流程用剑验证受击、败退与刷新。刷新后各自全程使用指定武器击败四名斥候和卫士，验证主技能扣血、副技能命中并防住第二次重砸。弓另查位移，杖另查冻结。验证十件物品拾取、反复穿脱恢复基础属性、回营刷新后保留装备和属性，无重复掉落。
 
 检查了背包、战斗 HUD、持弓和穿甲近景。截图只能覆盖抽样姿势，不能保证所有动作都无穿插。自动输入走 Encounter.Step，未覆盖实体键鼠或真人体验。法杖路线剩余生命较低，只代表当前脚本的出手时机。暂时保留火球、冰环和三类固定属性，待玩家比较躲避时机与装备取舍后再定扩展深度。
+
+## 第三阶段 · 村庄与地牢 0.3.0 · 2026-12-30
+
+- Blender 5.3.1 通过 `--phase3` 定向生成 ColdEmber 和 CinderKing。重新读取源文件，检查 9 个网格的体积、流形边、面法线、UV、角色脚底高度和握持骨骼，退出码均为 0。见 Logs/phase3-ColdEmber-mesh.log 与 Logs/phase3-CinderKing-mesh.log。
+- Unity 6000.7.1f1 用 `Outpost.BuildJourney` 装配独立预制体，保留 Outpost.unity。检查两区入口、地牢四个敌人、导航障碍、九段动画、握点、材质和连击闪避。Logs/phase3-assembly-final.log 退出码 0。
+- 首轮持杖编辑器实战、持剑绕路和持弓清场通过。960 × 720 截图中射手提示贴近上沿，灰烬王遮挡近身玩家，装饰线接近预警色。调整提示位置、首领血条和玩家标记，降低地牢地面装饰亮度，补上外围岩石。新增携火种战败及招式范围检查后重新构建。
+- 最终构建和持剑绕行均退出 0，日志在 Logs/embercheck-20261230-074051-3197954。构建日志含 `OUTPOST VERIFIED` 和 `WINDOWS BUILD PASSED 110812189 bytes`。绕行测试保留四名林地斥候，击败卫士和地牢全队后回村，39 项通过，`TRIAL EXIT 0 errors=0`。
+- Windows x64 包位于 Releases/Phase3-v0.3.0/EmberRealm-v0.3.0-Windows-x64.zip，43,001,828 字节。同目录提供 SHA256SUMS.txt。压缩包 CRC 校验通过，解压到 Builds/Phase3Check 后与构建及试玩说明逐字节比较，196 个文件一致。未打包构建备份、截图和系统字体。
+- 最终编辑器 `Outpost.PlayTest -emberCheck -clearRoad -staff` 共 66 项通过，退出码 0。Logs/phase3-editor-final.log 覆盖接受委托前后两道出发条件、哨所战败与刷新、撤回重进地牢、正面格挡、侧移出射线、扇形背后安全、地火圈外安全、首胜后主动刷新并战败、复活仍有火种、复战只持有一枚、回村交谈和再次出发。
+
+### Windows 解压包实战
+
+| 清场路线 | 窗口 | 通过断言 | 首胜生命 | 日志与截图目录 |
+|---|---|---:|---:|---|
+| 星辉剑 | 1280 × 720 | 65 | 117 / 120 | Logs/phase3-sword |
+| 逐风弓 | 960 × 720 | 66 | 117 / 120 | Logs/phase3-bow |
+| 潮汐杖 | 1280 × 720 | 66 | 120 / 120 | Logs/phase3-staff |
+
+三条路线各自从解压后的 EmberRealm.exe 启动，进程均退出 0，player.log 均为 `TRIAL EXIT 0 errors=0`。先用剑检查哨所战败，刷新后装备指定武器。弓额外检查后撤位移，杖额外检查冻结。每次都在灰烬王首胜后刷新地牢、被守军击败、复活再战、回村，再去哨所刷新，验证火种仅一枚、装备不重复、委托不回退。
+
+编辑器启动时记录许可客户端校验及令牌更新提示，Windows Player 有 D3D12 信息队列查询失败提示。未阻断本次构建、渲染或测试。未修改许可、图形驱动或系统设置。未安装 Unity CLI 或额外包，用项目的 Unity 批处理入口及项目构建技能验证。没有接入遥测或上传数据。
+
+本次为同一台电脑上的自动路线。协程调用实际交互和战斗逻辑，未验证物理键鼠、真人难度、首次游玩时长、其他硬件或移动端。多实例同时运行，帧数不作性能基准。退出重开新局，尚未验证第四阶段的永久存档与锻造。
+
+### 画面抽查
+
+沿用项目 URP、色板、Cinemachine、UGUI 和 Windows 横向键鼠输入。参考 Unity 技能的 playable-loop、game-shell 和 visual-scorecard，按 5 分制记录截图观感。首轮截图见 Logs/phase3-preview/PlayChecks。以下是主观评估。
+
+| 检查项 | 首轮 | 修订后 | 依据 |
+|---|---:|---:|---|
+| 配色 | 3 | 4 | 地牢铺装改用青灰色，暖色射线和横扫边界突出 |
+| 风格 | 3 | 4 | 新增外围岩石和深色背景，延续低多边形轮廓 |
+| 光影 | 3 | 3 | 村屋暖色，地牢保留冷灰阴影与火光 |
+| 轮廓 | 3 | 3 | 王冠和巨斧区别于原卫士。贴身仍可能遮住玩家，青色菱形标出位置 |
+| 界面 | 3 | 4 | 射手提示避开顶部通知，首领血条固定在顶部中央 |
+| 反馈 | 3 | 4 | 首领招式名配合扇形或圆形预警，任务栏显示火种数量 |
+
+解压包每条路线在 PlayChecks 下生成 18 张截图。抽查村庄、射手、盾卫、横扫、地火、火种与回村等帧。可复核 Logs/phase3-sword/PlayChecks/00-village.png、Logs/phase3-bow/PlayChecks/07-sweep.png、Logs/phase3-sword/PlayChecks/08-eruption.png、Logs/phase3-staff/PlayChecks/09-ember.png 和 Logs/phase3-bow/PlayChecks/10-return.png。

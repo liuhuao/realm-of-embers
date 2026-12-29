@@ -15,11 +15,14 @@ namespace Ember
         public Hud hud;
         public Fighter Elite { get; private set; }
         public BladeState Blade { get; private set; }
-        public bool CloseToFire => Vector3.Distance(player.Position,field.fire.position) < 2.85f;
+        public Journey Quest { get; private set; }
+        public Raider[] Foes => Quest.InVillage ? Array.Empty<Raider>() : Quest.InVault ? Quest.guards : enemies;
+        Field Camp => Quest.InVault ? Quest.vault : field;
+        public bool CloseToFire => !Quest.InVillage && Vector3.Distance(player.Position,Camp.fire.position) < 2.85f;
         public bool Paused { get; private set; }
         public float Now { get; private set; }
         public bool Safe => protection > 0 || Blade.Invulnerable;
-        public int Living => enemies.Count(e => e.Unit.Alive);
+        public int Living => Foes.Count(e => e.Unit.Alive);
         public Pack Bag { get; private set; }
         public bool Browsing { get; private set; }
         public int Selected { get; private set; }
@@ -34,14 +37,18 @@ namespace Ember
         {
             Application.targetFrameRate = 90;
             Application.runInBackground = true;
+            Quest = Instantiate(Resources.Load<GameObject>("ColdEmber")).GetComponent<Journey>();
+            cameraRig.Bind(this);
             field.Bake();
+            Quest.vault.Bake();
             foreach (var e in enemies) e.Bind(rules);
+            foreach (var e in Quest.guards) e.Bind(rules);
             Elite = enemies.Single(e => e.Unit.elite).Unit;
             player.Bind(rules.health);
             motor = player.GetComponent<CharacterController>();
             Blade = new BladeState(rules);
-            cameraRig.Snap();
             Bag = new Pack(this);
+            Arrive(Quest.villageSpawn);
             hud.Bind(this);
             checking = Environment.GetCommandLineArgs().Contains("-emberCheck");
             if (checking)
@@ -85,7 +92,7 @@ namespace Ember
                 return;
             }
             if (!Application.isFocused && !Application.isBatchMode) return;
-            if (player.Alive && key.fKey.wasPressedThisFrame) Bag.Collect();
+            if (key.fKey.wasPressedThisFrame) Interact();
             int skill = mouse.rightButton.wasPressedThisFrame ? 1 : key.cKey.wasPressedThisFrame ? 2 : 0;
             float turn = (key.eKey.isPressed ? 1 : 0) - (key.qKey.isPressed ? 1 : 0);
             cameraRig.Orbit(mouse.middleButton.isPressed ? mouse.delta.ReadValue().x*.23f : turn*108*Time.deltaTime,
@@ -94,6 +101,20 @@ namespace Ember
                 (key.wKey.isPressed ? 1 : 0) - (key.sKey.isPressed ? 1 : 0));
             Step(cameraRig.Yaw * dir.normalized,cameraRig.Aim(mouse.position.ReadValue()),key.leftShiftKey.isPressed,
                 mouse.leftButton.wasPressedThisFrame,key.spaceKey.wasPressedThisFrame,key.rKey.wasPressedThisFrame,Time.deltaTime,skill);
+        }
+
+        public void Interact()
+        {
+            if (!player.Alive || Paused || Browsing) return;
+            if (Bag.Nearby!=null)
+            {
+                Bag.Collect();
+                return;
+            }
+            var spot=Quest.Nearby(player.Position);
+            if (!spot) return;
+            if (Blade.Action!=BladeState.Phase.Free) hud.Notice("动作结束后可交互");
+            else Quest.Interact(this,spot);
         }
 
         public void TogglePack()
@@ -123,7 +144,7 @@ namespace Ember
             }
             if (reset && CloseToFire)
             {
-                foreach (var enemy in enemies) enemy.ResetEnemy();
+                foreach (var enemy in Foes) enemy.ResetEnemy();
                 windupGap = 0;
                 hud.Notice("余烬重燃   /   敌人已刷新");
             }
@@ -174,14 +195,14 @@ namespace Ember
             player.trail.emitting = Bag.Weapon==0 && Blade.Action == BladeState.Phase.Strike && Blade.Progress > .215f && Blade.Progress < .733f;
             motor.Move(travel + (recoil + Vector3.down * 2)*dt);
             recoil = Vector3.MoveTowards(recoil,Vector3.zero,dt*29);
-            foreach (var enemy in enemies) enemy.Tick(this,dt);
+            foreach (var enemy in Foes) enemy.Tick(this,dt);
         }
 
         Vector3 Assist(Vector3 desired)
         {
             float best = rules.assistDegrees;
             var direction = desired;
-            foreach (var e in enemies)
+            foreach (var e in Foes)
             {
                 if (!Target(e)) continue;
                 var delta = Vector3.ProjectOnPlane(e.Unit.Position - player.Position,Vector3.up);
@@ -212,17 +233,29 @@ namespace Ember
             if (!player.Alive) down = 1.6f;
         }
 
-        void Revive()
+        internal void LeaveArea()
+        {
+            foreach (var enemy in Foes) if (enemy.Unit.Alive) enemy.ResetEnemy();
+            windupGap = 0;
+        }
+
+        internal void Arrive(Transform spawn)
         {
             motor.enabled = false;
             player.ResetBody();
-            player.transform.position = field.arrival.position;
+            player.transform.position = spawn.position;
             motor.enabled = true;
-            foreach (var enemy in enemies) if (enemy.Unit.Alive) enemy.ResetEnemy();
             Blade = new BladeState(rules);
+            guardUntil = 0;
             protection = 1.4f;
             recoil = Vector3.zero;
-            cameraRig.Snap();
+            cameraRig.Snap(Quest.InVault);
+        }
+
+        void Revive()
+        {
+            LeaveArea();
+            Arrive(Camp.arrival);
             hud.Notice("重返篝火   /   本局清怪进度保留");
         }
 

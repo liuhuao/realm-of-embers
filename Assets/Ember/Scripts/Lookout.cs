@@ -17,15 +17,19 @@ namespace Ember
         Vector3 center, velocity;
         float shake;
         Renderer[] occluders;
+        Color daylight;
 
-        void Awake()
+        public void Bind(Encounter game)
         {
-            var map=FindAnyObjectByType<Field>();
-            occluders=map.floor.GetComponentsInChildren<Renderer>()
-                .Where(r=>r.name=="Oak" || r.name=="Rowan" || r.name=="Pillar" || r.name=="Waymark").ToArray();
+            daylight=view.backgroundColor;
+            occluders=game.field.floor.GetComponentsInChildren<MeshRenderer>()
+                .Concat(game.Quest.GetComponentsInChildren<MeshRenderer>(true))
+                .Where(r=>r.name=="Oak" || r.name=="Rowan" || r.name=="Pillar" || r.name=="Waymark" ||
+                    r.name=="Lodge" || r.name=="ColdForge" || r.gameObject==game.Quest.Workshop || r.name=="RuneGate").Cast<Renderer>().ToArray();
         }
-        public void Snap()
+        public void Snap(bool underground)
         {
+            view.backgroundColor=underground ? new Color32(25,33,48,255) : daylight;
             center = target.position;
             velocity = Vector3.zero;
             Place(0);

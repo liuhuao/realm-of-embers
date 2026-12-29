@@ -32,7 +32,7 @@ palette = {
     "Fern":"3e7759", "Grass":"6b9956", "Bloom":"ffd873", "Petal":"ffd4b9",
     "Lake":"306c7b", "Foam":"84ced0"
 }
-if "--phase2" not in sys.argv:
+if not any(flag in sys.argv for flag in ("--phase2","--phase3","--phase4")):
     (MODELS / "Palette.csv").write_text("".join(f"{key},{value}\n" for key,value in palette.items()), encoding="utf-8")
 materials = {}
 for key, value in palette.items():
@@ -239,12 +239,15 @@ def character(kind):
     global bone
     start(kind)
     hero=kind=='Warden'
-    chief=kind=='Sentinel'
+    king=kind=='CinderKing'
+    chief=kind=='Sentinel' or king
     trim='Sun' if hero else ('Gold' if chief else 'Slate')
     plate='Silver' if hero else ('Iron' if chief else 'Slate')
     fabric='Azure' if hero else 'Wine'
     accent='Sea' if hero else 'Red'
     glint='Rune' if hero else 'Fire'
+    if king:
+        trim,plate,fabric,accent,glint='Gold','Ink','Iron','Vermilion','Hot'
     rig=skeleton()
     for s,side in [(-1,'R'),(1,'L')]:
         x=s*.148
@@ -266,6 +269,10 @@ def character(kind):
         loft((x,0,1.1),[(.045,rad*1.06,rad*1.16),(.076,rad*.91,rad*1.01)],trim,7)
         if chief:
             rod((x,0,1.2),(x+s*.17,0,1.49),.083,trim,5,.005)
+        if king:
+            for i in range(3):
+                rod((x+s*.13,0,1.08+.052*i),(x+s*(.44-i*.09),0,1.15+i*.18),.095,'Vermilion',5,.009)
+            diamond((x,-.24,1.1),.095,.14,'Fire')
         bone='Elbow'+side
         rod((x,-.155,.803),(x,-.204,.773),.094,plate,8,.083)
         rod((x,-.03,.924),(x,-.18,.789),.115,'Iron',7,.09)
@@ -302,6 +309,14 @@ def character(kind):
         loft((0,.055,1.755),[(0,.089,.112),(.147,.097,.17,0,.135),(.091,.025,.065,0,.438)],'Jade',6)
         for s in [-1,1]:
             rod((.26*s,0,1.51),(.36*s,.13,1.74),.075,'Gold',5,.006)
+    elif king:
+        loft((0,0,1.48),[(.1,.35,.35),(.19,.4,.4)],'Gold',10)
+        for i in range(9):
+            a=i*2*PI/9
+            x,y=math.sin(a),-math.cos(a)
+            rod((.32*x,.32*y,1.6),(.52*x,.52*y,2.13 if i%2==0 else 1.93),.113,'Gold',5,.006)
+        diamond((0,-.39,1.71),.105,.21,'Fire')
+        diamond((0,-.43,1.71),.057,.113,'Hot')
     else:
         for s in [-1,1]:
             rod((s*.234,0,1.59),(s*.382,0,1.68),.095,trim,6,.063)
@@ -312,6 +327,47 @@ def character(kind):
     export(rig)
     save(kind)
     clear()
+
+if '--phase4' in sys.argv:
+    # Repair kit shares the ColdForge ground pivot. Keep its original stonework intact.
+    MODELS=MODELS/'Resources'
+    start('Forgework')
+    for z,r,h in [(1.76,1.26,.095),(2.48,.715,.12),(3.37,.694,.112),(3.52,.59,.09)]:
+        loft((0,0,z),[(0,r,r),(h,r,r)],'Gold',10)
+    loft((0,0,3.605),[(0,.49,.49),(.02,.49,.49)],'Fire',10)
+    for i in range(8):
+        a=i*PI/4
+        box((.598*math.sin(a),-.598*math.cos(a),3.6),(.245,.19,.32),'Iron',(0,0,a),.04)
+    for s in [-1,1]:
+        rod((s*.49,-.47,2.54),(s*.83,-.9,1.85),.086,'Gold')
+        box((s*.84,-1.27,.65),(.12,.19,.72),'Gold',bevel=.033)
+        diamond((s*.84,-1.38,.72),.096,.163,'Sun')
+    diamond((0,-.91,2.13),.247,.358,'Gold')
+    diamond((0,-1.04,2.13),.16,.25,'Hot')
+    box((0,-1.32,.774),(1.15,.08,.92),'Vermilion',bevel=.03)
+    for i,h in enumerate([.54,.81,1.04,.65,.78]):
+        x=(i-2)*.223
+        loft((x,-1.43,.39),[(0,.2,.14),(.36*h,.18,.13),(.68*h,.1,.085,.05,0),
+                            (h,.012,.012,-.04,0)],'Fire',6)
+        diamond((x,-1.57,.56),.123,h*.45,'Hot')
+    box((0,-1.602,.28),(1.78,.12,.14),'Gold',bevel=.03)
+    # Tongs, a glowing billet and a smith's hammer on the anvil.
+    box((-1.28,-1.07,.995),(.47,.19,.09),'Fire',(0,0,.22),.04)
+    for s in [-1,1]:
+        rod((-1.38,-1.07+s*.09,1.04),(-1.91,-1.05-s*.17,1.025),.029,'Iron')
+    rod((-.94,-1.25,1.065),(-1.14,-.84,1.065),.047,'Wood')
+    box((-.94,-1.25,1.08),(.32,.14,.195),'Silver',(0,0,.39),.027)
+    export()
+    save('Forgework')
+    sys.exit(0)
+
+if '--phase3' in sys.argv:
+    character('CinderKing')
+    sys.path.insert(0,str(ROOT/'Tools'))
+    from journey_art import build
+    build(start,box,loft,orb,rod,diamond,export)
+    save('ColdEmber')
+    sys.exit(0)
 
 for name in ('Warden','Hollow','Sentinel'):
     character(name)

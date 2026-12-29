@@ -6,6 +6,9 @@ namespace Ember
 {
     public sealed class Pack
     {
+        public const int EmberIndex=8, EmberPower=7;
+        public Item Ember => Items[EmberIndex];
+        public bool WearingEmber => Equipped(Ember)==Ember;
         public enum Slot { Weapon, Helm, Chest, Feet, Charm }
         public sealed class Item
         {
@@ -37,7 +40,7 @@ namespace Ember
             new("绯红战甲","Mantle",Slot.Chest,5,8),
             new("守誓重甲","Cuirass",Slot.Chest,0,35),
             new("流风靴","Greave",Slot.Feet,0,0,.8f),
-            new("焰心石","Ember",Slot.Charm,7),
+            new("焰心石","Ember",Slot.Charm,EmberPower),
             new("露华石","Dew",Slot.Charm,0,12,.5f)
         };
         readonly Item[] worn = new Item[5];
@@ -96,13 +99,16 @@ namespace Ember
             }
             Items[0].Owned=true;
             Equip(Items[0]);
-            Drop(1,hero.Position+new Vector3(-.95f,0,1));
-            Drop(2,hero.Position+new Vector3(.95f,0,1));
         }
 
-        void Drop(int index,Vector3 position)
+        internal void StockCamp()
         {
-            var item=Items[index];
+            Drop(Items[1],game.field.arrival.position+new Vector3(-.95f,0,1));
+            Drop(Items[2],game.field.arrival.position+new Vector3(.95f,0,1));
+        }
+
+        internal void Drop(Item item,Vector3 position)
+        {
             if (item.Owned || item.Drop) return;
             item.Drop=Spawn("Loot",game.field.transform);
             item.Drop.transform.position=position;
@@ -111,11 +117,11 @@ namespace Ember
         public void Reward(Raider foe)
         {
             int index=foe.Unit.elite ? 7 : 3+game.enemies.Where(e=>!e.Unit.elite).TakeWhile(e=>e!=foe).Count();
-            Drop(index,foe.Unit.Position);
-            if (index==7 || index==3)
+            Drop(Items[index],foe.Unit.Position);
+            if (index==7)
             {
                 var extra=foe.Unit.Position+Vector3.right*.5f;
-                Drop(index==7 ? 9 : 8,Field.Clear(foe.Unit.Position,extra) ? extra : foe.Unit.Position);
+                Drop(Items[9],Field.Clear(foe.Unit.Position,extra) ? extra : foe.Unit.Position);
             }
         }
 
@@ -126,6 +132,7 @@ namespace Ember
             Object.Destroy(item.Drop);
             item.Drop=null;
             item.Owned=true;
+            game.Changed();
             game.hud.Notice("获得 "+item.Name+"    /    B 装备");
         }
 
@@ -137,11 +144,17 @@ namespace Ember
             if (old!=null) foreach (var model in visuals[old]) model.SetActive(false);
             worn[(int)item.Place]=old==item ? null : item;
             if (old!=item) foreach (var model in visuals[item]) model.SetActive(true);
+            Recalculate();
+            game.Changed();
+        }
+
+        internal void Recalculate()
+        {
             Weapon=System.Array.IndexOf(Items,worn[0]);
             game.player.WeaponType=Weapon;
             Attack=0;
             Speed=0;
-            int hp=game.rules.health;
+            int hp=game.rules.health+(game.Quest.Level-1)*game.rules.levelHealth;
             foreach (var gear in worn)
             {
                 if (gear==null) continue;

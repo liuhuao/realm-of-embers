@@ -14,11 +14,19 @@ namespace Ember
 
         void Hit(Raider e,int power)
         {
-            int damage=power+Bag.Attack;
-            e.Wound(damage);
+            int damage=e.Wound(power+Bag.Attack,player.Position);
+            Quest.TryFinish(this);
             hud.Damage(e.Unit,damage);
             cameraRig.Impact(Blade.Cut==2 ? .107f : .054f);
             if (e.Unit.Alive) return;
+            Changed();
+            if (Quest.InVault)
+            {
+                if (!e.Unit.elite) player.Heal(rules.killHeal);
+                else hud.Notice(Quest.ClaimEmber() ? "灰烬王已倒下   /   获得任务火种" :
+                    Quest.Rebuilt ? "灰烬王已倒下   /   村庄炉火长明" : "灰烬王已倒下   /   火种仍在身上",5);
+                return;
+            }
             Bag.Reward(e);
             if (e.Unit.elite) hud.Notice("哨所夺回   /   精英已击败",4f);
         }
@@ -40,7 +48,7 @@ namespace Ember
             ring.loop=true;
             for (int i=0;i<40;i++)
                 ring.SetPosition(i,center+Vector3.up*.16f+Quaternion.Euler(0,i*9,0)*Vector3.forward*radius);
-            foreach (var e in enemies)
+            foreach (var e in Foes)
             {
                 if (!Target(e) || Vector3.Distance(center,e.Unit.Position)>radius || !Field.Clear(center,e.Unit.Position)) continue;
                 Hit(e,power);
@@ -59,7 +67,7 @@ namespace Ember
                     guardUntil=Now+rules.counterWindow;
                     hud.Notice("架势反击",rules.counterWindow);
                 }
-                else foreach (var e in enemies)
+                else foreach (var e in Foes)
                 {
                     if (!Target(e)) continue;
                     var delta=Vector3.ProjectOnPlane(e.Unit.Position-player.Position,Vector3.up);
@@ -80,7 +88,7 @@ namespace Ember
             float distance=Reach;
             if (Physics.Raycast(player.Position+Vector3.up*.72f,player.Forward,out var wall,Reach,Field.Walls))
                 distance=wall.distance;
-            foreach (var e in enemies)
+            foreach (var e in Foes)
             {
                 if (!Target(e)) continue;
                 var delta=e.Unit.Position-player.Position;

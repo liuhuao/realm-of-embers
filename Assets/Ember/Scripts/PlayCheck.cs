@@ -37,7 +37,7 @@ namespace Ember
         {
             if (done) return;
             if (errors>0) Exit(1);
-            else if (Time.realtimeSinceStartup-start>75)
+            else if (Time.realtimeSinceStartup-start>150)
             {
                 Debug.LogError($"TRIAL failed: timed out at {hero.Position}, hp={hero.HP}, enemies={game.Living}");
                 Exit(1);
@@ -122,9 +122,39 @@ namespace Ember
             Check(false,"blocked on route to "+target);
         }
 
+        IEnumerator Use(Transform spot,float offset=-1.15f)
+        {
+            yield return Walk(spot.position.x,spot.position.z+offset);
+            while (game.Blade.Action!=BladeState.Phase.Free) { Frame(); yield return null; }
+            Check(game.Quest.Nearby(hero.Position)==spot,"in reach of "+spot.name);
+            game.Interact();
+            yield return null;
+        }
+
+        IEnumerator Village()
+        {
+            var trip=game.Quest;
+            Check(trip.InVillage && trip.Progress==Journey.Stage.Offer && !trip.HasEmber && game.Living==0,"new commission");
+            for (int i=0;i<14;i++) { Frame(); yield return null; }
+            Shot("00-village");
+            yield return Use(trip.departure);
+            Check(trip.InVillage,"departure locked without commission");
+            yield return Use(trip.envoy);
+            game.Interact();
+            Check(trip.Progress==Journey.Stage.Smith,"accepted once");
+            yield return Use(trip.departure);
+            Check(trip.InVillage,"departure needs smith");
+            yield return Use(trip.smith);
+            Check(trip.Progress==Journey.Stage.Ready,"smith briefing");
+            Shot("00-smith");
+            yield return Use(trip.departure);
+            Check(trip.Region==Journey.Area.Woods && trip.Progress==Journey.Stage.Seeking,"departed from village");
+        }
+
         IEnumerator Trial()
         {
             yield return null;
+            yield return Village();
             Check(hero.HP==game.rules.health && game.Living==5 && game.CloseToFire,"fresh session");
             for (int i=0;i<14;i++) { Frame(); yield return null; }
             Shot("01-watchfire");
@@ -168,8 +198,8 @@ namespace Ember
             var args=Environment.GetCommandLineArgs();
             int weapon=args.Contains("-bow") ? 1 : args.Contains("-staff") ? 2 : 0;
             var bag=game.Bag;
-            bag.Collect();
-            bag.Collect();
+            game.Interact();
+            game.Interact();
             bag.Equip(bag.Items[weapon]);
             Check(bag.Items[1].Owned && bag.Items[2].Owned && bag.Weapon==weapon,"camp loot and weapon "+weapon);
             for (int i=0;i<15;i++) { Frame(); yield return null; }
@@ -301,16 +331,130 @@ namespace Ember
                 yield return null;
                 Shot("detail-kit");
                 Shot("04-victory");
-                yield return Walk(0,5.11f);
-                yield return Walk(0,-12.4f);
+            }
+            else Shot("04-victory");
+            yield return Dungeon(clearRoad);
+            if (clearRoad)
+            {
+                yield return Use(game.Quest.departure);
                 Frame(reset:true);
                 Check(game.Living==5 && bag.Items.All(i=>i.Owned && !i.Drop) &&
                     bag.Attack==9 && hero.MaxHP==game.rules.health+20 && bag.Weapon==weapon,
                     "refresh preserves gear without duplicate loot");
+                yield return Use(game.Quest.campExit,1);
+                Check(game.Quest.InVillage && game.Quest.Progress==Journey.Stage.Returned,
+                    "completed quest survives outpost refresh and revisit");
             }
-            else Shot("04-victory");
             for (int i=0;i<24;i++) { Frame(); yield return null; }
             Exit(errors==0?0:1);
+        }
+
+        IEnumerator Dungeon(bool rematch)
+        {
+            var trip=game.Quest;
+            var boss=trip.king;
+            float x=trip.vault.arrival.position.x;
+            yield return Use(trip.vaultGate);
+            Check(trip.InVault && game.Living==4 && game.CloseToFire && !trip.ClaimEmber(),"vault loaded without reward");
+            if (rematch)
+            {
+                yield return Use(trip.retreat,1);
+                Check(!game.Elite.Alive && game.CloseToFire && !trip.InVault,"retreat preserves outpost");
+                yield return Walk(0,5.2f);
+                yield return Use(trip.vaultGate);
+            }
+            var archer=trip.guards.Single(e=>e.role==Raider.Role.Archer);
+            var guard=trip.guards.Single(e=>e.role==Raider.Role.Shield);
+            Check(guard.Blocks(guard.Unit.Position+guard.Unit.Forward) &&
+                !guard.Blocks(guard.Unit.Position-guard.Unit.Forward),"shield protects front only");
+            for (int round=0;round<(rematch ? 2 : 1);round++)
+            {
+                float until=game.Now+26;
+                bool aimed=false, blocked=false;
+                while (hero.Alive && game.Living>1 && game.Now<until)
+                {
+                    var foe=trip.guards.Where(e=>e.Unit.Alive && e!=boss)
+                        .OrderBy(e=>(e.Unit.Position-hero.Position).sqrMagnitude).First();
+                    if (foe.Blocking && !blocked)
+                    {
+                        blocked=true;
+                        Shot("06-shield");
+                    }
+                    if (archer.Winding && !aimed)
+                    {
+                        var center=archer.Unit.Position+archer.Unit.Forward*2;
+                        Check(archer.InStrike(center) && !archer.InStrike(center+archer.transform.right),"archer lane can be sidestepped");
+                        aimed=true;
+                        Shot("06-vault");
+                    }
+                    float range=game.Bag.Weapon==0 ? 1.98f : 4.3f;
+                    var gap=foe.Unit.Position-hero.Position;
+                    bool attack=gap.magnitude<range && Field.Clear(hero.Position,foe.Unit.Position);
+                    Frame(attack ? Vector3.zero : gap.normalized,attack,aim:foe.Unit,skill:attack && game.Remaining(1)<=0 ? 1 : 0);
+                    yield return null;
+                }
+                Check(game.Living==1 && hero.Alive && !boss.Engaged && boss.Unit.Alive,"vault trio defeated before king");
+                Check(blocked && aimed,"shield guard and locked archer shot");
+                while (game.Blade.Action!=BladeState.Phase.Free) { Frame(); yield return null; }
+                yield return Walk(x,5.23f);
+                yield return Walk(x,9.36f);
+                until=game.Now+32;
+                bool sweep=false, fire=false, dodged=false;
+                while (hero.Alive && boss.Unit.Alive && game.Now<until)
+                {
+                    var gap=boss.Unit.Position-hero.Position;
+                    if (boss.Winding)
+                    {
+                        if (boss.Sweeping && !sweep)
+                        {
+                            Check(boss.InStrike(hero.Position) && !boss.InStrike(boss.Unit.Position-boss.Unit.Forward),
+                                "sweep leaves back safe");
+                            sweep=true;
+                            Shot("07-sweep");
+                        }
+                        if (!boss.Sweeping && !fire)
+                        {
+                            Check(boss.InStrike(boss.Mark) && !boss.InStrike(boss.Mark+Vector3.right*(game.rules.eruptionRadius+.1f)),
+                                "eruption matches warning");
+                            fire=true;
+                            Shot("08-eruption");
+                        }
+                        var direction=boss.Sweeping ? gap.normalized : hero.Position.x>x ? Vector3.left : Vector3.right;
+                        Frame(dodged ? Vector3.zero : direction,roll:!dodged);
+                        dodged|=game.Blade.Action==BladeState.Phase.Dodge;
+                    }
+                    else
+                    {
+                        dodged=false;
+                        bool attack=gap.magnitude<(game.Bag.Weapon==0 ? 2.32f : game.Reach-.3f);
+                        Frame(attack ? Vector3.zero : gap.normalized,attack,aim:boss.Unit,skill:attack && game.Remaining(1)<=0 ? 1 : 0);
+                    }
+                    yield return null;
+                }
+                Check(sweep && fire && hero.Alive && !boss.Unit.Alive,"king sweep, eruption and defeat");
+                Check(trip.Progress==Journey.Stage.Carrying && !trip.ClaimEmber(),"exactly one ember after victory "+(round+1));
+                Shot(round==0 ? "09-ember" : "09-rematch");
+                if (rematch && round==0)
+                {
+                    yield return Walk(x,5.28f);
+                    yield return Walk(x,-12.36f);
+                    Frame(reset:true);
+                    Check(game.Living==4 && !game.Elite.Alive && trip.HasEmber,"vault refresh preserves ember and outpost");
+                    yield return Walk(x,-5.36f);
+                    until=game.Now+24;
+                    while (hero.Alive && game.Now<until) { Frame(); yield return null; }
+                    Check(!hero.Alive,"defeat while carrying ember");
+                    while (!hero.Alive) { Frame(); yield return null; }
+                    Check(game.CloseToFire && trip.InVault && trip.HasEmber && game.Living==4,
+                        "vault checkpoint preserves ember");
+                }
+            }
+            yield return Use(trip.homeGate);
+            Check(trip.InVillage && trip.HasEmber && trip.Progress==Journey.Stage.Returned,"returned to village with ember");
+            for (int i=0;i<15;i++) { Frame(); yield return null; }
+            Shot("10-return");
+            yield return Use(trip.smith);
+            Check(trip.Progress==Journey.Stage.Returned && trip.HasEmber,"smith does not spend ember");
         }
     }
 }

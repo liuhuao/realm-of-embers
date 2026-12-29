@@ -7,7 +7,7 @@ namespace Ember.Editor
     public class RigImport : AssetPostprocessor
     {
         internal const string Folder = "Assets/Ember/Models/";
-        internal static readonly string[] Heroes = { "Warden", "Hollow", "Sentinel" };
+        internal static readonly string[] Heroes = { "Warden", "Hollow", "Sentinel", "CinderKing" };
         internal static readonly string[] Clips =
             { "Idle", "Run", "Slash", "Return", "Cleave", "Evade", "Stagger", "Smash", "Fall" };
 

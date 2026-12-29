@@ -21,8 +21,9 @@ namespace Ember
             "命中后爆炸，波及周围敌人","冻结周围敌人，短暂中断行动"
         };
         readonly Image[] pips = new Image[2];
-        TextMeshProUGUI vital, prompt, quest, toast, defeat, menu;
-        Image noticePanel, interaction;
+        TextMeshProUGUI vital, prompt, quest, chapter, region, toast, defeat, menu;
+        readonly TextMeshProUGUI[] landmarks=new TextMeshProUGUI[3];
+        Image noticePanel, interaction, playerMark;
         Image[] tellPlates;
         Image[] bars, fills;
         TextMeshProUGUI[] tells;
@@ -90,18 +91,18 @@ namespace Ember
             var right = Vector2.one;
             var upper = new Vector2(.5f,1);
             var bottom = new Vector2(.5f,0);
-            int n=game.enemies.Length;
+            int n=Mathf.Max(game.enemies.Length,game.Quest.guards.Length);
             bars = new Image[n];
             fills = new Image[n];
             tells = new TextMeshProUGUI[n];
             tellPlates = new Image[n];
             for (int i=0;i<n;i++)
             {
-                int width=game.enemies[i].Unit.elite ? 136 : 53;
+                int width=53;
                 bars[i] = Box(root,Vector2.zero,0,0,width+4,9,ink);
                 fills[i] = Box(bars[i].transform,mid,0,0,width,5,red);
                 fills[i].rectTransform.SetPivotAndGrowFromLeft();
-                tellPlates[i] = Box(bars[i].transform,mid,0,22,game.enemies[i].Unit.elite ? 95 : 53,27,ink);
+                tellPlates[i] = Box(bars[i].transform,mid,0,22,91,27,ink);
                 tells[i] = Label(tellPlates[i].transform,mid,0,0,107,27,"",16,ivory);
             }
             for (int i=0;i<hits.Length;i++)
@@ -110,6 +111,15 @@ namespace Ember
                 hits[i].outlineWidth=.21f;
                 hits[i].outlineColor=ink;
             }
+            for (int i=0;i<landmarks.Length;i++)
+            {
+                var sign=Box(root,Vector2.zero,0,0,136,31,ink);
+                landmarks[i]=Label(sign.transform,mid,0,0,132,30,"",16,amber);
+            }
+            playerMark=Box(root,Vector2.zero,0,0,16,16,ink);
+            playerMark.rectTransform.localRotation=Quaternion.Euler(0,0,45);
+            Box(playerMark.transform,mid,0,0,12,12,sea);
+            Box(playerMark.transform,mid,0,0,6,6,ivory);
             Box(root,left,163,-64,278,78,ink);
             Box(root,left,25,-64,3,78,amber);
             var crest=Box(root,left,63,-64,38,38,amber);
@@ -130,10 +140,11 @@ namespace Ember
                 pips[i].rectTransform.SetPivotAndGrowFromLeft();
             }
             Label(root,left,268,-85,45,22,"闪避",13,pale);
-            Box(root,right,-151,-59,254,68,ink);
-            Box(root,right,-277,-59,3,68,amber);
-            Label(root,right,-142,-44,223,26,"余烬哨所   /   01",18,amber,TextAlignmentOptions.Left);
-            quest=Label(root,right,-142,-72,225,25,"",15,ivory,TextAlignmentOptions.Left);
+            Box(root,right,-173,-74,298,98,ink);
+            Box(root,right,-321,-74,3,98,amber);
+            chapter=Label(root,right,-169,-46,264,26,"",19,amber,TextAlignmentOptions.Left);
+            quest=Label(root,right,-169,-75,264,25,"",16,ivory,TextAlignmentOptions.Left);
+            region=Label(root,right,-169,-102,264,24,"",14,sea,TextAlignmentOptions.Left);
             Box(root,bottom,0,37,826,44,ink);
             Label(root,bottom,0,37,814,36,
                 "<color=#FFD17C>WASD</color> 移动     <color=#FFD17C>Shift</color> 冲刺     <color=#FFD17C>左键</color> 攻击     <color=#FFD17C>空格</color> 闪避     <color=#FFD17C>Q E / 中键</color> 旋转     <color=#FFD17C>滚轮</color> 缩放     <color=#FFD17C>Esc</color> 暂停",16,ivory);
@@ -141,8 +152,8 @@ namespace Ember
             actions=Label(root,bottom,0,82,600,34,"",17,sea);
             interaction=Box(root,bottom,0,125,356,34,ink);
             prompt=Label(interaction.transform,mid,0,0,350,33,"",16,ivory);
-            noticePanel=Box(root,upper,0,-43,294,39,ink);
-            toast=Label(noticePanel.transform,mid,0,0,294,39,"",17,amber);
+            noticePanel=Box(root,upper,0,-45,464,40,ink);
+            toast=Label(noticePanel.transform,mid,0,0,460,39,"",17,amber);
             defeat=Label(root,mid,0,0,570,100,"余烬未熄   /   返回篝火",31,ivory);
             defeat.outlineWidth=.28f;
             defeat.outlineColor=ink;
@@ -160,7 +171,7 @@ namespace Ember
             details=Label(panel,mid,154,0,362,318,"",17,pale,TextAlignmentOptions.Left);
             Label(panel,mid,0,-224,744,36,"W S   选择                 Enter   装备 / 卸下                 B / Esc   返回",17,amber);
             packPanel.gameObject.SetActive(false);
-            Notice("余烬之境    /    林间哨所",1.6f);
+            Notice("栖火村    /    靠近公会使者，按 F 交谈",3);
         }
 
         public void Notice(string value,float duration=2.4f)
@@ -209,6 +220,48 @@ namespace Ember
             details.text=$"<size=26><color=#FFD17C>{item.Name}</color></size>\n\n{info}\n\n<color=#50DCCA>{hint}</color>";
         }
 
+        void DrawJourney(Camera cam,Vector2 size)
+        {
+            var trip=game.Quest;
+            chapter.text=trip.HasEmber ? "冷炉余光     /     火种 × 1" : "冷炉余光";
+            quest.text=trip.Objective(game.Elite.Alive);
+            region.text=trip.InVillage ? "栖火村   ·   F 交谈或出发" : trip.InVault ?
+                "沉炉地牢   ·   击杀守军恢复生命" : "林间哨所   ·   右侧林缘可绕行";
+            void Sign(int index,Transform spot,string label,float height)
+            {
+                var text=landmarks[index];
+                var panel=(RectTransform)text.transform.parent;
+                var p=cam.WorldToViewportPoint(spot.position+Vector3.up*height);
+                var point=new Vector2(p.x*size.x,p.y*size.y);
+                bool visible=p.z>0 && point.x>68 && point.x<size.x-68 && point.y>162 &&
+                    point.y<size.y-22 && (point.y<size.y-146 || point.x>380 && point.x<size.x-400 &&
+                    (!noticePanel.gameObject.activeSelf || point.y<size.y-87));
+                panel.gameObject.SetActive(visible);
+                if (!visible) return;
+                panel.anchoredPosition=point;
+                text.text=label;
+            }
+            if (trip.InVillage)
+            {
+                Sign(0,trip.envoy,trip.Progress==Journey.Stage.Offer ? "公会使者  ·  委托" : "公会使者",2.46f);
+                Sign(1,trip.smith,"铁匠  ·  冷炉",2.27f);
+                Sign(2,trip.departure,"林间哨所",2.12f);
+            }
+            else
+            {
+                Sign(0,trip.InVault ? trip.retreat : trip.campExit,trip.InVault ? "返回哨所" : "栖火村",1.86f);
+                if (trip.InVault ? trip.king.Unit.Alive : game.Elite.Alive)
+                    landmarks[1].transform.parent.gameObject.SetActive(false);
+                else Sign(1,trip.InVault ? trip.homeGate : trip.vaultGate,trip.InVault ? "回到栖火村" : "沉炉地牢",2.3f);
+                landmarks[2].transform.parent.gameObject.SetActive(false);
+            }
+            var drop=game.Bag.Nearby;
+            var spot=trip.Nearby(game.player.Position);
+            interaction.gameObject.SetActive(game.player.Alive && (drop!=null || spot || game.CloseToFire));
+            prompt.text=drop!=null ? "[ F ]   拾取 "+drop.Name : spot ? "[ F ]   "+trip.Prompt(spot,game.Elite.Alive) :
+                game.CloseToFire ? "[ R ]   篝火重燃   ·   刷新本区敌人" : "";
+        }
+
         void LateUpdate()
         {
             if (!root) return;
@@ -221,12 +274,6 @@ namespace Ember
             menu.transform.parent.gameObject.SetActive(game.Paused);
             defeat.enabled=!hero.Alive;
             noticePanel.gameObject.SetActive(game.Now < toastUntil && hero.Alive);
-            quest.text = !game.Elite.Alive ? "哨所已夺回   ·   可在篝火重战" :
-                hero.Position.z >= game.rules.arenaZ ? "击败余烬卫士" : "穿过石门，挑战余烬卫士";
-            var drop=game.Bag.Nearby;
-            interaction.gameObject.SetActive(hero.Alive && (drop!=null || game.CloseToFire || !game.Elite.Alive));
-            prompt.text = drop!=null ? "[ F ]   拾取 "+drop.Name : game.CloseToFire && hero.Alive ? "[ R ]   篝火重燃   ·   刷新本区敌人" :
-                !game.Elite.Alive ? "返回篝火按 R 重战     /     Esc 暂停" : "";
             for (int i=0;i<2;i++)
             {
                 float amount = i < game.Blade.Charges ? 1 : i == game.Blade.Charges ? game.Blade.Recharge/game.rules.recharge : 0;
@@ -234,17 +281,41 @@ namespace Ember
             }
             var cam=game.cameraRig.view;
             var scale=root.rect.size;
+            DrawJourney(cam,scale);
+            var foes=game.Foes;
+            var king=game.Quest.king;
+            bool duel=game.Quest.InVault && king.Engaged && hero.Alive;
+            playerMark.gameObject.SetActive(duel);
+            if (duel)
+            {
+                var point=cam.WorldToViewportPoint(hero.Position+Vector3.up*2.19f);
+                playerMark.rectTransform.anchoredPosition=new Vector2(point.x*scale.x,point.y*scale.y);
+            }
             for (int i=0;i<bars.Length;i++)
             {
-                var e=game.enemies[i];
+                if (i>=foes.Length)
+                {
+                    bars[i].gameObject.SetActive(false);
+                    continue;
+                }
+                var e=foes[i];
                 var u=e.Unit;
-                var p=cam.WorldToViewportPoint(u.Position+Vector3.up*(u.elite?3.37f:2.04f));
-                bars[i].gameObject.SetActive(u.Alive && p.z > 0 && p.x>0 && p.x<1 && p.y<1 && p.y>0);
-                bars[i].rectTransform.anchoredPosition=new Vector2(p.x*scale.x,p.y*scale.y);
+                bool boss=duel && e==king;
+                float width=boss ? 354 : u.elite ? 136 : 53;
+                bars[i].rectTransform.sizeDelta=new Vector2(width+4,9);
+                fills[i].rectTransform.sizeDelta=new Vector2(width,5);
+                fills[i].rectTransform.anchoredPosition=Vector2.left*width*.5f;
+                var p=cam.WorldToViewportPoint(u.Position+Vector3.up*(e.role==Raider.Role.King?3.88f:u.elite?3.37f:2.25f));
+                bars[i].gameObject.SetActive(boss || u.Alive && p.z>0 && p.x>0 && p.x<1 && p.y<1 && p.y>0);
+                float x=Mathf.Clamp(p.x*scale.x,52,scale.x-52);
+                float margin=x<355 || x>scale.x-375 ? 166 : noticePanel.gameObject.activeSelf ? 107 : 48;
+                bars[i].rectTransform.anchoredPosition=boss ? new Vector2(scale.x*.5f,scale.y-(noticePanel.gameObject.activeSelf ? 122 : 62)) :
+                    new Vector2(x,Mathf.Min(p.y*scale.y,scale.y-margin));
                 fills[i].rectTransform.localScale=new Vector3((float)u.HP/u.MaxHP,1,1);
-                tellPlates[i].gameObject.SetActive(u.elite || e.Winding || e.Frozen);
+                tellPlates[i].gameObject.SetActive(e.Tell.Length>0);
+                tellPlates[i].rectTransform.sizeDelta=new Vector2(boss ? width+4 : 91,27);
                 tellPlates[i].color=e.Frozen ? Hex("1a6371") : e.Winding ? danger : ink;
-                tells[i].text=e.Frozen ? "冻结" : e.Winding ? (u.elite ? "蓄力重砸" : "挥击") : u.elite ? "余烬卫士" : "";
+                tells[i].text=boss && (e.Winding || e.Frozen) ? "灰烬王     /     "+e.Tell : e.Tell;
             }
             for (int i=0;i<hits.Length;i++)
             {
