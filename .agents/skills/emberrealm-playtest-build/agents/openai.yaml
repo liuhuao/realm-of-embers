@@ -1,0 +1,4 @@
+interface:
+  display_name: "EmberRealm 试玩与构建"
+  short_description: "验证哨所战斗并构建 Windows 试玩包，保留实际运行日志"
+  default_prompt: "用 $emberrealm-playtest-build 构建 EmberRealm 并运行自动试玩。"

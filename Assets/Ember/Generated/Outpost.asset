@@ -1,0 +1,47 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 093f27f894c2178449bdedfa279daebb, type: 3}
+  m_Name: Outpost
+  m_EditorClassIdentifier: Assembly-CSharp::Ember.BattleRules
+  walk: 4.8
+  sprint: 7.3
+  dodgeDistance: 3.25
+  dodgeTime: 0.35
+  iframe: 0.2
+  recharge: 2.5
+  chainWindow: 1
+  health: 100
+  damage: 140000001700000025000000i
+  length:
+  - 0.47
+  - 0.46
+  - 0.66
+  hitAt:
+  - 0.21
+  - 0.205
+  - 0.303
+  halfAngle:
+  - 61
+  - 66
+  - 54
+  bladeReach: 2.26
+  assistDegrees: 11
+  soldierHP: 55
+  soldierDamage: 13
+  notice: 5.45
+  pursuit: 2.65
+  attackDelay: 0.66
+  eliteHP: 325
+  eliteDamage: 28
+  arenaZ: 6.7
+  approach: 3.3
+  smashDelay: 1.04

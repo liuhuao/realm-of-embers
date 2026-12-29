@@ -1,0 +1,214 @@
+using TMPro;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace Ember
+{
+    public sealed class Hud : MonoBehaviour
+    {
+        static readonly Color danger = Hex("802d21",.95f), ink = Hex("102630",.94f), ivory = Hex("fff3d6"), amber = Hex("ffd17c"),
+            sea = Hex("50dcca"), red = Hex("ff7658"), pale = Hex("cee2dc");
+        Encounter game;
+        TMP_FontAsset font;
+        RectTransform root;
+        Image health;
+        readonly Image[] pips = new Image[2];
+        TextMeshProUGUI vital, prompt, quest, toast, defeat, menu;
+        Image noticePanel, interaction;
+        Image[] tellPlates;
+        Image[] bars, fills;
+        TextMeshProUGUI[] tells;
+        readonly TextMeshProUGUI[] hits = new TextMeshProUGUI[10];
+        readonly float[] expiry = new float[10];
+        readonly Vector3[] positions = new Vector3[10];
+        int next;
+        float toastUntil;
+
+        static Color Hex(string rgb, float a=1)
+        {
+            if (!ColorUtility.TryParseHtmlString("#"+rgb,out var c)) throw new System.ArgumentException(rgb);
+            c.a = a;
+            return c;
+        }
+
+        static RectTransform Rect(Transform parent,string label,Vector2 anchor,float x,float y,float w,float h)
+        {
+            var r = new GameObject(label,typeof(RectTransform)).GetComponent<RectTransform>();
+            r.SetParent(parent,false);
+            r.anchorMax = r.anchorMin = anchor;
+            r.sizeDelta = new Vector2(w,h);
+            r.anchoredPosition = new Vector2(x,y);
+            return r;
+        }
+
+        Image Box(Transform parent,Vector2 a,float x,float y,float w,float h,Color color)
+        {
+            var image = Rect(parent,"Plate",a,x,y,w,h).gameObject.AddComponent<Image>();
+            image.color = color;
+            image.raycastTarget = false;
+            return image;
+        }
+
+        TextMeshProUGUI Label(Transform parent,Vector2 a,float x,float y,float w,float h,
+            string value,float size,Color color,TextAlignmentOptions align=TextAlignmentOptions.Center)
+        {
+            var text = Rect(parent,"Legend",a,x,y,w,h).gameObject.AddComponent<TextMeshProUGUI>();
+            text.font = font;
+            text.fontSize = size;
+            text.color = color;
+            text.alignment = align;
+            text.textWrappingMode = TextWrappingModes.NoWrap;
+            text.raycastTarget = false;
+            text.text = value;
+            return text;
+        }
+
+        public void Bind(Encounter owner)
+        {
+            game = owner;
+            font = TMP_FontAsset.CreateFontAsset("Microsoft YaHei","Regular",56);
+            if (!font) font = TMP_FontAsset.CreateFontAsset("SimHei","Regular",56);
+            if (!font) font = TMP_Settings.defaultFontAsset;
+            var canvas = new GameObject("Outpost HUD",typeof(Canvas),typeof(CanvasScaler));
+            canvas.transform.SetParent(transform,false);
+            canvas.GetComponent<Canvas>().renderMode = RenderMode.ScreenSpaceOverlay;
+            var scaler = canvas.GetComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(1280,720);
+            scaler.matchWidthOrHeight = .2f;
+            root = (RectTransform)canvas.transform;
+            var mid = new Vector2(.5f,.5f);
+            var left = Vector2.up;
+            var right = Vector2.one;
+            var upper = new Vector2(.5f,1);
+            var bottom = new Vector2(.5f,0);
+            int n=game.enemies.Length;
+            bars = new Image[n];
+            fills = new Image[n];
+            tells = new TextMeshProUGUI[n];
+            tellPlates = new Image[n];
+            for (int i=0;i<n;i++)
+            {
+                int width=game.enemies[i].Unit.elite ? 136 : 53;
+                bars[i] = Box(root,Vector2.zero,0,0,width+4,9,ink);
+                fills[i] = Box(bars[i].transform,mid,0,0,width,5,red);
+                fills[i].rectTransform.SetPivotAndGrowFromLeft();
+                tellPlates[i] = Box(bars[i].transform,mid,0,22,game.enemies[i].Unit.elite ? 95 : 53,27,ink);
+                tells[i] = Label(tellPlates[i].transform,mid,0,0,107,27,"",16,ivory);
+            }
+            for (int i=0;i<hits.Length;i++)
+            {
+                hits[i] = Label(root,Vector2.zero,0,0,112,35,"",26,ivory);
+                hits[i].outlineWidth=.21f;
+                hits[i].outlineColor=ink;
+            }
+            Box(root,left,163,-64,278,78,ink);
+            Box(root,left,25,-64,3,78,amber);
+            var crest=Box(root,left,63,-64,38,38,amber);
+            crest.rectTransform.localRotation=Quaternion.Euler(0,0,45);
+            Box(crest.transform,mid,0,0,34,34,Hex("19414a"));
+            Box(crest.transform,mid,0,0,15,15,sea);
+            Box(crest.transform,mid,0,0,6,6,ivory);
+            Label(root,left,151,-44,114,27,"余烬行者",17,ivory,TextAlignmentOptions.Left);
+            vital=Label(root,left,239,-44,92,27,"",16,ivory,TextAlignmentOptions.Right);
+            Box(root,left,190,-66,192,10,Hex("45525a"));
+            health=Box(root,left,190,-66,192,10,sea);
+            health.rectTransform.SetPivotAndGrowFromLeft();
+            for (int i=0;i<2;i++)
+            {
+                float x=129+i*77;
+                Box(root,left,x,-86,70,5,Hex("43515a"));
+                pips[i]=Box(root,left,x,-86,70,5,amber);
+                pips[i].rectTransform.SetPivotAndGrowFromLeft();
+            }
+            Label(root,left,268,-85,45,22,"闪避",13,pale);
+            Box(root,right,-151,-59,254,68,ink);
+            Box(root,right,-277,-59,3,68,amber);
+            Label(root,right,-142,-44,223,26,"余烬哨所   /   01",18,amber,TextAlignmentOptions.Left);
+            quest=Label(root,right,-142,-72,225,25,"",15,ivory,TextAlignmentOptions.Left);
+            Box(root,bottom,0,37,826,44,ink);
+            Label(root,bottom,0,37,814,36,
+                "<color=#FFD17C>WASD</color> 移动     <color=#FFD17C>Shift</color> 冲刺     <color=#FFD17C>左键</color> 连击     <color=#FFD17C>空格</color> 闪避     <color=#FFD17C>Q E / 中键</color> 旋转     <color=#FFD17C>滚轮</color> 缩放     <color=#FFD17C>Esc</color> 暂停",16,ivory);
+            interaction=Box(root,bottom,0,84,308,34,ink);
+            prompt=Label(interaction.transform,mid,0,0,308,33,"",16,ivory);
+            noticePanel=Box(root,upper,0,-43,294,39,ink);
+            toast=Label(noticePanel.transform,mid,0,0,294,39,"",17,amber);
+            defeat=Label(root,mid,0,0,570,100,"余烬未熄   /   返回篝火",31,ivory);
+            defeat.outlineWidth=.28f;
+            defeat.outlineColor=ink;
+            var pause = Box(root,mid,0,0,420,188,ink);
+            menu=Label(pause.transform,mid,0,0,404,176,"<size=32>旅途暂停</size>\n\nEsc   继续冒险          Q   退出游戏",18,amber);
+            Notice("余烬之境    /    林间哨所",1.6f);
+        }
+
+        public void Notice(string value,float duration=2.4f)
+        {
+            toast.text=value;
+            toastUntil=game.Now+duration;
+        }
+
+        public void Damage(Fighter unit,int damage)
+        {
+            int i=next++ % hits.Length;
+            hits[i].SetText("-{0}",damage);
+            hits[i].color = unit == game.player ? red : amber;
+            positions[i] = unit.Position + Vector3.up*(unit.elite ? 3.45f : 2.12f);
+            expiry[i] = game.Now + .58f;
+        }
+
+        void LateUpdate()
+        {
+            if (!root) return;
+            var hero = game.player;
+            float hp=(float)hero.HP/hero.MaxHP;
+            health.rectTransform.localScale=new Vector3(hp,1,1);
+            health.color=hp <= .3f ? red : sea;
+            vital.SetText("{0} / {1}",hero.HP,hero.MaxHP);
+            menu.transform.parent.gameObject.SetActive(game.Paused);
+            defeat.enabled=!hero.Alive;
+            noticePanel.gameObject.SetActive(game.Now < toastUntil && hero.Alive);
+            quest.text = !game.Elite.Alive ? "哨所已夺回   ·   可在篝火重战" :
+                hero.Position.z >= game.rules.arenaZ ? "击败余烬卫士" : "穿过石门，挑战余烬卫士";
+            interaction.gameObject.SetActive(hero.Alive && (game.CloseToFire || !game.Elite.Alive));
+            prompt.text = game.CloseToFire && hero.Alive ? "[ R ]   篝火重燃   ·   刷新本区敌人" :
+                !game.Elite.Alive ? "返回篝火按 R 重战     /     Esc 暂停" : "";
+            for (int i=0;i<2;i++)
+            {
+                float amount = i < game.Blade.Charges ? 1 : i == game.Blade.Charges ? game.Blade.Recharge/game.rules.recharge : 0;
+                pips[i].rectTransform.localScale = new Vector3(amount,1,1);
+            }
+            var cam=game.cameraRig.view;
+            var scale=root.rect.size;
+            for (int i=0;i<bars.Length;i++)
+            {
+                var e=game.enemies[i];
+                var u=e.Unit;
+                var p=cam.WorldToViewportPoint(u.Position+Vector3.up*(u.elite?3.37f:2.04f));
+                bars[i].gameObject.SetActive(u.Alive && p.z > 0 && p.x>0 && p.x<1 && p.y<1 && p.y>0);
+                bars[i].rectTransform.anchoredPosition=new Vector2(p.x*scale.x,p.y*scale.y);
+                fills[i].rectTransform.localScale=new Vector3((float)u.HP/u.MaxHP,1,1);
+                tellPlates[i].gameObject.SetActive(u.elite || e.Winding);
+                tellPlates[i].color=e.Winding ? danger : ink;
+                tells[i].text=e.Winding ? (u.elite ? "蓄力重砸" : "挥击") : u.elite ? "余烬卫士" : "";
+            }
+            for (int i=0;i<hits.Length;i++)
+            {
+                float remaining=expiry[i]-game.Now;
+                hits[i].enabled=remaining>0;
+                if (remaining<=0) continue;
+                var p=cam.WorldToViewportPoint(positions[i]);
+                hits[i].rectTransform.anchoredPosition=new Vector2(p.x*scale.x,p.y*scale.y+(.58f-remaining)*94);
+                hits[i].alpha=Mathf.Clamp01(remaining*6);
+            }
+        }
+    }
+
+    static class HudAnchor
+    {
+        public static void SetPivotAndGrowFromLeft(this RectTransform rect)
+        {
+            rect.pivot=new Vector2(0,.5f);
+            rect.anchoredPosition-=Vector2.right*rect.sizeDelta.x*.5f;
+        }
+    }
+}
