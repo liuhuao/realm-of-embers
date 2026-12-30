@@ -25,6 +25,7 @@ namespace Ember
         public int Living => Foes.Count(e => e.Unit.Alive);
         public Pack Bag { get; private set; }
         public bool Browsing { get; private set; }
+        public bool AtBoard { get; private set; }
         public int Selected { get; private set; }
         public TrialRecord Record { get; internal set; } = new();
         internal AdventureSave Save { get; private set; }
@@ -41,13 +42,13 @@ namespace Ember
             Application.targetFrameRate = 90;
             Application.runInBackground = true;
             Quest = Instantiate(Resources.Load<GameObject>("ColdEmber")).GetComponent<Journey>();
-            Quest.Bind();
-            cameraRig.Bind(this);
             field.Bake();
             Quest.vault.Bake();
             foreach (var e in enemies) e.Bind(rules);
             foreach (var e in Quest.guards) e.Bind(rules);
             Elite = enemies.Single(e => e.Unit.elite).Unit;
+            Quest.Bind(this);
+            cameraRig.Bind(this);
             player.Bind(rules.health);
             motor = player.GetComponent<CharacterController>();
             Blade = new BladeState(rules);
@@ -91,6 +92,13 @@ namespace Ember
             var key = Keyboard.current;
             var mouse = Mouse.current;
             if (key == null || mouse == null) return;
+            int step = key.downArrowKey.wasPressedThisFrame || key.sKey.wasPressedThisFrame ? 1 :
+                key.upArrowKey.wasPressedThisFrame || key.wKey.wasPressedThisFrame ? -1 : 0;
+            if (AtBoard)
+            {
+                BoardInput(step,key.enterKey.wasPressedThisFrame,key.escapeKey.wasPressedThisFrame);
+                return;
+            }
             if (!Paused && player.Alive && (key.bKey.wasPressedThisFrame || Browsing && key.escapeKey.wasPressedThisFrame))
             {
                 TogglePack();
@@ -98,8 +106,6 @@ namespace Ember
             }
             if (Browsing)
             {
-                int step = key.downArrowKey.wasPressedThisFrame || key.sKey.wasPressedThisFrame ? 1 :
-                    key.upArrowKey.wasPressedThisFrame || key.wKey.wasPressedThisFrame ? -1 : 0;
                 Selected = (Selected+step+Bag.Items.Length)%Bag.Items.Length;
                 if (key.enterKey.wasPressedThisFrame) Bag.Equip(Bag.Items[Selected]);
                 return;
@@ -115,6 +121,7 @@ namespace Ember
             }
             if (!Application.isFocused && !Application.isBatchMode) return;
             if (key.fKey.wasPressedThisFrame) Interact();
+            if (AtBoard) return;
             int skill = mouse.rightButton.wasPressedThisFrame ? 1 : key.cKey.wasPressedThisFrame ? 2 : 0;
             float turn = (key.eKey.isPressed ? 1 : 0) - (key.qKey.isPressed ? 1 : 0);
             cameraRig.Orbit(mouse.middleButton.isPressed ? mouse.delta.ReadValue().x*.23f : turn*108*Time.deltaTime,
@@ -134,7 +141,7 @@ namespace Ember
 
         public void Interact()
         {
-            if (!player.Alive || Paused || Browsing) return;
+            if (!player.Alive || Paused || Browsing || AtBoard) return;
             if (Bag.Nearby!=null)
             {
                 Bag.Collect();
@@ -152,6 +159,33 @@ namespace Ember
             }
         }
 
+        internal void OpenBoard()
+        {
+            Selected=Quest.Guild.Suggested;
+            AtBoard=true;
+            Time.timeScale=0;
+        }
+
+        internal void BoardInput(int step,bool confirm,bool cancel)
+        {
+            if (!AtBoard) return;
+            var guild=Quest.Guild;
+            Selected=(Selected+step+guild.Jobs.Length)%guild.Jobs.Length;
+            if (!cancel)
+            {
+                var job=guild.Jobs[Selected];
+                if (!confirm || !guild.CanSelect(job)) return;
+                if (guild.Active!=job || job.Ready)
+                {
+                    hud.Notice(guild.Confirm(job),4);
+                    if (job.Delivered) Bag.Recalculate();
+                    Changed();
+                }
+            }
+            AtBoard=false;
+            Time.timeScale=1;
+        }
+
         public void TogglePack()
         {
             if (!Browsing && Blade.Action!=BladeState.Phase.Free)
@@ -167,7 +201,7 @@ namespace Ember
 
         public void Step(Vector3 motion, Vector3 aim, bool sprint, bool strike, bool dodge, bool reset, float dt, int skill=0)
         {
-            if (Paused || Browsing) return;
+            if (Paused || Browsing || AtBoard) return;
             Now += dt;
             Record.Tick(Quest,dt);
             if (skill!=0 && (Remaining(skill)>0 || Blade.Action!=BladeState.Phase.Free)) skill=0;

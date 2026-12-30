@@ -152,9 +152,9 @@ namespace Ember
         {
             Weapon=System.Array.IndexOf(Items,worn[0]);
             game.player.WeaponType=Weapon;
-            Attack=0;
+            Attack=game.Quest.Guild.Attack;
             Speed=0;
-            int hp=game.rules.health+(game.Quest.Level-1)*game.rules.levelHealth;
+            int hp=game.rules.health+(game.Quest.Level-1)*game.rules.levelHealth+game.Quest.Guild.Health;
             foreach (var gear in worn)
             {
                 if (gear==null) continue;

@@ -1,7 +1,8 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$Player,
-    [Parameter(Mandatory)][string]$Snapshots
+    [Parameter(Mandatory)][string]$Snapshots,
+    [string]$LegacySnapshots
 )
 
 $ErrorActionPreference = 'Stop'
@@ -10,13 +11,15 @@ $source = (Resolve-Path -LiteralPath $Snapshots).Path
 $root = Join-Path $PSScriptRoot "..\Logs\reload-$(Get-Date -Format 'yyyyMMdd-HHmmss-fffffff')"
 Write-Output "Logs: $root"
 
-function Test-AdventureReload([string]$Case, [string]$Stage, [string]$Fault) {
+function Test-AdventureReload([string]$Case, [string]$Stage, [string]$Fault, [string]$Snapshot = $Stage) {
     $work = Join-Path $root $Case
     $folder = (New-Item -ItemType Directory -Path "$work\PlayChecks\Resume").FullName
     $file = Join-Path $folder 'journey.json'
     $log = Join-Path $work 'player.log'
-    $snapshot = if ($Case -eq 'Ground') { $Case } else { $Stage }
-    $expected = [IO.File]::ReadAllText((Join-Path $source "$snapshot.json"))
+    $legacy = $Case.StartsWith('Legacy')
+    $folderIn = if ($legacy) { (Resolve-Path -LiteralPath $LegacySnapshots).Path } else { $source }
+    $expected = [IO.File]::ReadAllText((Join-Path $folderIn "$Snapshot.json"))
+    $original = $expected | ConvertFrom-Json
     $content = $expected
     $flags = '-batchmode -emberCheck -resumeCheck'
     if ($Fault -eq 'blocked') {
@@ -29,12 +32,22 @@ function Test-AdventureReload([string]$Case, [string]$Stage, [string]$Fault) {
     } elseif ($Fault) {
         $flags += ' -invalidSave'
         if ($Fault -eq 'future') {
-            $content = $expected.Replace('"version": 1','"version": 99')
+            $content = $expected.Replace('"version": 2','"version": 99')
             [IO.File]::WriteAllText("$file.bak",$expected)
         } elseif ($Fault -eq 'spent') {
             $content = $expected.Replace('"ember": "spent"','"ember": "held"')
         } elseif ($Fault -eq 'duplicate') {
             $content = $expected.Replace('"Starblade"','"Starblade", "Starblade"')
+        } elseif ($Fault -eq 'early') {
+            $content = $expected.Replace('"activeBounty": "None"','"activeBounty": "Road"')
+        } elseif ($Fault -eq 'forgedRank') {
+            $content = $expected.Replace('"delivered": []','"delivered": ["Throne"]')
+        } elseif ($Fault -eq 'repeatMark') {
+            $content = $expected.Replace('"marked": [','"marked": ["' + $original.marked[0] + '",')
+        } elseif ($Fault -eq 'unknown') {
+            $content = $expected.Replace('"activeBounty": "Road"','"activeBounty": "Unknown"')
+        } elseif ($Fault -eq 'paidActive') {
+            $content = $expected.Replace('"activeBounty": "None"','"activeBounty": "Road"')
         } else {
             $content = '{'
             [IO.File]::WriteAllText("$file.bak",'{')
@@ -51,9 +64,24 @@ function Test-AdventureReload([string]$Case, [string]$Stage, [string]$Fault) {
         if ([IO.File]::ReadAllText($file) -cne $content) { throw "Invalid save overwritten: $Case" }
     } else {
         if (!(Select-String -LiteralPath $log -Pattern "^RESUME $Stage " -Quiet)) { throw "Wrong stage: $Case" }
-        # The complete case also refreshes the woods after checking the restored loadout.
-        $copy = if ($Stage -eq 'Complete') { "$file.bak" } else { $file }
-        if ([IO.File]::ReadAllText($copy) -cne $expected) { throw "Round trip changed: $Case" }
+        # A refresh or payment writes another snapshot after the first round trip.
+        $payment = $Case.StartsWith('Ready')
+        $copy = if ($payment -or ($Stage -eq 'Complete' -and $original.area -ne 'Village')) { "$file.bak" } else { $file }
+        if ($payment -and !(Select-String -LiteralPath $log -Pattern '^TRIAL OK payment after reload' -Quiet)) {
+            throw "Missing payment after reload: $Case"
+        }
+        $actual = [IO.File]::ReadAllText($copy)
+        if ($legacy) {
+            $migrated = $actual | ConvertFrom-Json
+            if ($original.version -ne 1 -or $migrated.version -ne 2 -or $migrated.activeBounty -ne 'None' -or
+                $migrated.marked.Count -ne 0 -or $migrated.delivered.Count -ne 0) { throw "Bad migration: $Case" }
+            foreach ($key in $original.PSObject.Properties.Name) {
+                if ($key -eq 'version') { continue }
+                if ((ConvertTo-Json -InputObject $original.$key -Depth 8) -cne (ConvertTo-Json -InputObject $migrated.$key -Depth 8)) {
+                    throw "Migration changed $key in $Case"
+                }
+            }
+        } elseif ($actual -cne $expected) { throw "Round trip changed: $Case" }
         if ($Fault -eq 'backup' -and [IO.File]::ReadAllText("$file.bak") -cne $expected) {
             throw 'Recovery replaced the valid backup'
         }
@@ -61,10 +89,24 @@ function Test-AdventureReload([string]$Case, [string]$Stage, [string]$Fault) {
     Write-Output "RELOAD OK $Case"
 }
 
-Test-AdventureReload 'Ground' 'Seeking'
+Test-AdventureReload 'Ground' 'Seeking' '' 'Ground'
 foreach ($stage in 'Seeking','Carrying','Returned','Repaired','Forged','Complete') {
     Test-AdventureReload $stage $stage
 }
-foreach ($fault in 'backup','future','spent','duplicate','broken','blocked') {
+foreach ($fault in 'backup','future','spent','duplicate','broken','blocked','early') {
     Test-AdventureReload $fault 'Repaired' $fault
+}
+if (Test-Path -LiteralPath (Join-Path $source 'Accepted.json')) {
+    foreach ($name in 'Accepted','Partial','Switched','Ready1','Paid1','Ready2','Paid2') {
+        Test-AdventureReload $name 'Complete' '' $name
+    }
+    foreach ($fault in 'forgedRank','repeatMark','unknown') {
+        Test-AdventureReload $fault 'Complete' $fault 'Partial'
+    }
+    Test-AdventureReload 'paidActive' 'Complete' 'paidActive' 'Paid2'
+}
+if ($LegacySnapshots) {
+    foreach ($stage in 'Seeking','Repaired','Complete') {
+        Test-AdventureReload "Legacy$stage" $stage
+    }
 }

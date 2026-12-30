@@ -356,7 +356,7 @@ namespace Ember.Editor
             EditorBuildSettings.scenes=new[]{new EditorBuildSettingsScene(SceneFile,true)};
             PlayerSettings.companyName="Ember Workshop";
             PlayerSettings.productName="EmberRealm";
-            PlayerSettings.bundleVersion="0.4.0";
+            PlayerSettings.bundleVersion="0.5.0";
             PlayerSettings.SetApplicationIdentifier(UnityEditor.Build.NamedBuildTarget.Standalone,"com.emberworkshop.emberrealm");
             AssetDatabase.SaveAssets();
             Debug.Log("OUTPOST scene saved");
@@ -377,6 +377,10 @@ namespace Ember.Editor
             var ids=game.enemies.Concat(AssetDatabase.LoadAssetAtPath<Journey>(JourneyPath).guards).Select(e=>e.name);
             Require(ids.Distinct().Count()==9,"unique enemy save ids");
             Require(game.enemies.Length==5 && game.enemies.Count(e=>e.GetComponent<Fighter>().elite)==1,"enemy layout");
+            var guards=AssetDatabase.LoadAssetAtPath<Journey>(JourneyPath).guards;
+            Require(game.enemies.Count(e=>e.role==Raider.Role.Scout && !e.GetComponent<Fighter>().elite)==4 &&
+                guards.Length==4 && guards.Select(e=>e.role).Distinct().Count()==4 &&
+                game.rules.guildHealth>0 && game.rules.guildAttack>0,"guild bounty targets and rewards");
             foreach (var u in Object.FindObjectsByType<Fighter>())
             {
                 Require(u.body.avatar && u.body.runtimeAnimatorController.animationClips.Length==9,"clips "+u.name);

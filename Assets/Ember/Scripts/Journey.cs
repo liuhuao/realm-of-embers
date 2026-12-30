@@ -18,9 +18,11 @@ namespace Ember
         public bool InVillage => Region==Area.Village;
         public bool InVault => Region==Area.Vault;
         public GameObject Workshop { get; private set; }
+        public Guild Guild { get; private set; }
 
-        internal void Bind()
+        internal void Bind(Encounter game)
         {
+            Guild=new Guild(game);
             var forge=transform.Find("Hearthvale/ColdForge");
             Workshop=Instantiate(Resources.Load<GameObject>("Forgework"),forge,false);
             var light=new GameObject("Furnace").AddComponent<Light>();
@@ -49,7 +51,7 @@ namespace Ember
 
         public string Objective(bool sentinelAlive,Pack bag)
         {
-            if (Progress==Stage.Complete) return "委托完成  ·  可自由探索";
+            if (Progress==Stage.Complete) return Guild.Objective(this,sentinelAlive);
             if (Progress==Stage.Forged)
             {
                 if (!bag.WearingEmber) return "打开背包 B，装备焰心石";
@@ -84,7 +86,8 @@ namespace Ember
 
         public string Prompt(Transform spot, bool sentinelAlive)
         {
-            if (spot==envoy) return Progress==Stage.Offer ? "接取委托「冷炉余光」" : "与公会使者交谈";
+            if (spot==envoy) return Progress==Stage.Offer ? "接取委托「冷炉余光」" :
+                Progress==Stage.Complete ? "查看公会悬赏" : "与公会使者交谈";
             if (spot==smith) return Progress switch {
                 Stage.Returned => "修复铁匠铺   ·   消耗火种 × 1",
                 Stage.Repaired => "锻造焰心石   ·   攻击 +"+Pack.EmberPower,
@@ -102,6 +105,11 @@ namespace Ember
             var hud=game.hud;
             if (spot==envoy)
             {
+                if (Progress==Stage.Complete)
+                {
+                    game.OpenBoard();
+                    return;
+                }
                 if (Progress==Stage.Offer) Progress=Stage.Smith;
                 hud.Notice(Rebuilt ? "使者   炉火又亮了。谢谢你，行者。" :
                     HasEmber ? "使者   火种回来了，村子有救了！" :
@@ -177,7 +185,7 @@ namespace Ember
             if (Progress!=Stage.Forged || !game.Bag.WearingEmber) return;
             Progress=Stage.Complete;
             game.Bag.Recalculate();
-            game.hud.Notice($"冷炉余光完成   /   行者升至 2 级，生命 +{game.rules.levelHealth}",5);
+            game.hud.Notice($"升至 2 级，生命 +{game.rules.levelHealth}   /   公会悬赏已开放",5);
             game.Changed();
         }
     }

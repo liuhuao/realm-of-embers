@@ -1,6 +1,8 @@
 # 余烬之境 · 冷炉余光
 
-原创 3D 单机动作 RPG 第四阶段试玩版，版本 0.4.0。在栖火村按 F 向公会使者接取「冷炉余光」，再和铁匠交谈。从北门前往林间哨所，穿过双柱石门击败余烬卫士，在祭坛后按 F 进入沉炉地牢。击败灰烬王后携火种回村，在铁匠旁按 F 修复冷炉，再按 F 锻造焰心石。按 B 打开背包，Enter 装备，回哨所试用。若已清场，到篝火旁按 R 刷新敌人。
+原创 3D 单机动作 RPG 第五阶段试玩版，版本 0.5.0。完成主线后，回栖火村找公会使者按 F，选择「石道清剿」或「王座追猎」。用 W/S 或方向键上下选择，Enter 接取、换单或交付，Esc 返回。先后顺序自由，换单保留进度。每份悬赏只能交付一次，依次晋升铜章、银章。
+
+首次游玩在栖火村按 F 向公会使者接取「冷炉余光」，再和铁匠交谈。从北门前往林间哨所，穿过双柱石门击败余烬卫士，在祭坛后按 F 进入沉炉地牢。击败灰烬王后携火种回村，在铁匠旁按 F 修复冷炉，再按 F 锻造焰心石。按 B 打开背包，Enter 装备，回哨所试用。若已清场，到篝火旁按 R 刷新敌人。
 
 ## 试玩
 
@@ -14,6 +16,8 @@
 哨所篝火旁按两次 F 拾取弓和杖。B 开关背包，W/S 或上下键选择，Enter 换装或卸下防具。右键和 C 使用武器技能，同一按键的冷却跨武器保留。哨所可沿右侧林缘绕行。地牢中横移避开射线，绕背对付盾卫。灰烬王横扫时可闪到背后，地火亮起后要走出圆圈。
 
 游戏自动保存到 `%USERPROFILE%\AppData\LocalLow\Ember Workshop\EmberRealm\journey.json`，上一个有效版本为 `journey.json.bak`。再次打开会从所在区域安全点继续。想重玩时先退出，将这两个文件一起移入单独的备份目录。编辑器试玩使用项目下的 `Logs/EditorSave`，自动验证另用隔离目录。
+
+可以继续 v0.4.0 旅程。首次保存会升级到格式 v2，旧游戏无法读取新格式。若计划回到旧版，启动前请单独备份主档与备份档。
 
 ## 工程
 
@@ -37,7 +41,8 @@ if ($game.ExitCode -ne 0) { throw '检查 Logs/trial.log' }
 
 - 只检查场景与战斗规则时，将入口换为 `Ember.Editor.Outpost.Verify`。编辑器实战入口为 `Ember.Editor.Outpost.PlayTest`，使用 `-emberCheck` 替换 `-quit`，协程会在完成时退出。默认绕行哨所并完成委托。追加 `-clearRoad` 做哨所清场、地牢复战及重复领取检查，默认用剑，可再加 `-bow` 或 `-staff`。
 - 独立包的 `-emberCheck` 不加 `-batchmode` 时还会将相机帧和分段存档保存到运行目录的 PlayChecks。追加 `-measure` 跳过截图，打印帧间隔分位数。正常试玩无需参数。
-- 要验证跨进程读档，从上述图形试玩日志的 `TRIAL SAVE` 找到 journey.json 所在目录，执行 `& ./Tools/Verify-Saves.ps1 -Player 'Builds/EmberRealm/EmberRealm.exe' -Snapshots '快照目录'`。脚本只向新建的 Logs/reload-* 目录写入测试数据。确认 13 行 `RELOAD OK`。
+- 增加 `-guildCheck` 自动清场、完成主线并挑战两份悬赏。剑和弓先交付哨所，法杖加 `-staff` 先交付地牢。需留出约三分钟，截图和分段快照需要图形模式。
+- 要验证跨进程读档，从上述图形试玩日志的 `TRIAL SAVE` 找到 journey.json 所在目录，执行 `& ./Tools/Verify-Saves.ps1 -Player 'Builds/EmberRealm/EmberRealm.exe' -Snapshots '快照目录'`。脚本只向新建的 Logs/reload-* 目录写入测试数据。基础路线有 14 项，含悬赏快照有 25 项。可再传入 `-LegacySnapshots 'v0.4.0 快照目录'` 检查三份旧档的升级。
 - `Tools/build_art.py` 和 `Ember.Editor.Outpost.Assemble` 仅用于完整再生成。前者写入同名 Blender 和 FBX 资产，后者会重建场景。先保留手工修改，建议只在测试副本中使用。
 - 如需在测试副本重新生成第三阶段模型，可执行 `& 'E:\blender-5.3.1-windows-x64\blender.exe' -b --factory-startup --python-exit-code 1 --python Tools/build_art.py -- --phase3`。用 `Ember.Editor.Outpost.BuildJourney` 重新装配村庄、哨所出入口和地牢，会覆盖 `ColdEmber.prefab`，不会重建哨所场景。
 

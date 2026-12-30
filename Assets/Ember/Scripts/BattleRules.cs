@@ -11,6 +11,7 @@ namespace Ember
         [Header("Blade")]
         public int health = 100;
         public int levelHealth = 10;
+        public int guildHealth = 12, guildAttack = 4;
         public int[] damage = { 20, 23, 37 };
         public float[] length = { .47f, .46f, .66f };
         public float[] hitAt = { .21f, .205f, .303f };

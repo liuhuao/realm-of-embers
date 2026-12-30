@@ -19,6 +19,7 @@ namespace Ember
         bool done;
         static readonly string[] args=Environment.GetCommandLineArgs();
         readonly bool measure=args.Contains("-measure");
+        readonly bool guildCheck=args.Contains("-guildCheck");
         int initialQuality;
         readonly System.Collections.Generic.List<float> times=new();
 
@@ -50,10 +51,10 @@ namespace Ember
         void Update()
         {
             if (done) return;
-            if (measure && game.Quest.Progress!=Journey.Stage.Offer && !game.Browsing && !game.Paused)
+            if (measure && game.Quest.Progress!=Journey.Stage.Offer && !game.Browsing && !game.Paused && !game.AtBoard)
                 times.Add(Time.unscaledDeltaTime*1000);
             if (errors>0) Exit(1);
-            else if (Time.realtimeSinceStartup-start>150)
+            else if (Time.realtimeSinceStartup-start>(guildCheck ? 240 : 150))
             {
                 Debug.LogError($"TRIAL failed: timed out at {hero.Position}, hp={hero.HP}, enemies={game.Living}");
                 Exit(1);
@@ -168,7 +169,7 @@ namespace Ember
             Check(trip.InVillage,"departure locked without commission");
             yield return Use(trip.envoy);
             game.Interact();
-            Check(trip.Progress==Journey.Stage.Smith,"accepted once");
+            Check(trip.Progress==Journey.Stage.Smith && !game.AtBoard,"accepted once, guild locked");
             yield return Use(trip.departure);
             Check(trip.InVillage,"departure needs smith");
             yield return Use(trip.smith);
@@ -237,7 +238,7 @@ namespace Ember
             Shot("05-pack");
             game.TogglePack();
             Shot("detail-weapon");
-            bool clearRoad = args.Contains("-clearRoad");
+            bool clearRoad = args.Contains("-clearRoad") || guildCheck;
             if (clearRoad)
             {
                 bool primary=false, posed=false;
@@ -374,6 +375,7 @@ namespace Ember
                     "returned ember survives outpost refresh and revisit");
             }
             yield return Rebuild(weapon);
+            if (guildCheck) yield return Bounties();
             for (int i=0;i<24;i++) { Frame(); yield return null; }
             Exit(errors==0?0:1);
         }
@@ -552,6 +554,159 @@ namespace Ember
             Check(record.Seconds==elapsed && game.Save.Warning==null,"time frozen on completion");
         }
 
+        IEnumerator FightUntil(int remaining)
+        {
+            float until=game.Now+26;
+            while (hero.Alive && game.Living>remaining && game.Now<until)
+            {
+                var foe=game.Foes.Where(e=>e.Unit.Alive && e.Unit.elite==(remaining==0))
+                    .OrderBy(e=>(e.Unit.Position-hero.Position).sqrMagnitude).First().Unit;
+                var gap=foe.Position-hero.Position;
+                bool attack=gap.magnitude<(game.Bag.Weapon==0 ? 2.05f : 4.5f) && Field.Clear(hero.Position,foe.Position);
+                Frame(attack ? Vector3.zero : gap.normalized,attack,aim:foe,skill:attack && remaining<4 && game.Remaining(1)<=0 ? 1 : 0);
+                yield return null;
+            }
+            Check(hero.Alive && game.Living<=remaining,"guild combat remaining "+remaining);
+            while (game.Blade.Action!=BladeState.Phase.Free) { Frame(); yield return null; }
+        }
+
+        IEnumerator Bounties()
+        {
+            var trip=game.Quest;
+            var guild=trip.Guild;
+            var bag=game.Bag;
+            var road=guild.Jobs[0];
+            var throne=guild.Jobs[1];
+            int hp=hero.MaxHP, attack=bag.Attack;
+            string record=JsonUtility.ToJson(game.Record);
+            Check(trip.Progress==Journey.Stage.Complete && guild.Rank==0 && guild.Marks.Length==0,
+                "main quest kills grant no marks");
+            yield return Use(trip.campExit,1);
+            yield return Use(trip.envoy);
+            float now=game.Now;
+            game.Step(Vector3.forward,hero.Forward,false,true,false,false,.5f);
+            Check(game.AtBoard && game.Now==now && Time.timeScale==0,"board pauses game");
+            Shot("16-board");
+            game.BoardInput(1,false,false);
+            game.BoardInput(0,false,true);
+            Check(!game.AtBoard && guild.Active==null && Time.timeScale==1,"cancel without commitment");
+            game.Interact();
+            game.BoardInput(0,true,false);
+            yield return null;
+            Check(guild.Active==road && road.Marks.Count==0,"accepted road contract");
+            Snapshot(Journey.Stage.Complete,"Accepted");
+            yield return Use(trip.departure);
+            Frame(reset:true);
+            yield return null;
+            yield return FightUntil(4);
+            int partial=road.Marks.Count;
+            Check(partial>0 && partial<4 && !road.Ready,"partial credit");
+            Shot("17-marks");
+            Snapshot(Journey.Stage.Complete,"Partial");
+            yield return Walk(0,-3);
+            float until=game.Now+26;
+            while (hero.Alive && game.Now<until) { Frame(); yield return null; }
+            Check(!hero.Alive,"defeat on bounty");
+            while (!hero.Alive) { Frame(); yield return null; }
+            Check(game.CloseToFire && road.Marks.Count==partial,"marks survive defeat");
+            Frame(reset:true);
+            yield return null;
+            Check(game.Living==5 && game.enemies.Count(guild.Wanted)==4-partial,"no repeat credit on refresh");
+            yield return Use(trip.campExit,1);
+            yield return Use(trip.envoy);
+            game.BoardInput(1,true,false);
+            yield return null;
+            Check(guild.Active==throne && road.Marks.Count==partial && guild.Rank==0,"switch preserves marks");
+            Snapshot(Journey.Stage.Complete,"Switched");
+            bool throneFirst=bag.Weapon==2;
+            if (!throneFirst)
+            {
+                game.Interact();
+                game.BoardInput(-1,true,false);
+                yield return null;
+            }
+            for (int round=1;round<=2;round++)
+            {
+                var job=guild.Active;
+                Check(job==(throneFirst==(round==1) ? throne : road),"selected "+job.Id);
+                yield return Use(trip.departure);
+                if (job==road)
+                {
+                    Frame(reset:true);
+                    yield return null;
+                    yield return FightUntil(1);
+                    Check(road.Ready && road.Marks.Count==4 && game.Elite.Alive,"four distinct scouts");
+                    yield return Use(trip.campExit,1);
+                }
+                else
+                {
+                    yield return FightUntil(1);
+                    yield return Walk(0,5.2f);
+                    yield return Walk(0,9.5f);
+                    yield return FightUntil(0);
+                    yield return Use(trip.vaultGate);
+                    Check(trip.InVault && game.Living==0 && throne.Marks.Count==0 && trip.Objective(false,bag).Contains("刷新") &&
+                        road.Marks.Count==(throneFirst ? partial : 4),"no retroactive or wrong-area credit");
+                    Shot("17-refresh");
+                    Frame(reset:true);
+                    yield return null;
+                    yield return FightUntil(1);
+                    Check(throne.Marks.Count==2 && !throne.Ready,"archer and shield only");
+                    float x=trip.vault.arrival.position.x;
+                    yield return Walk(x,5.2f);
+                    yield return Walk(x,9.4f);
+                    yield return FightUntil(0);
+                    Check(throne.Ready && !trip.ClaimEmber(),"king credited without another ember");
+                    yield return Use(trip.homeGate);
+                }
+                Check(trip.InVillage && job.Ready && guild.Rank==round-1,"return before payment");
+                Snapshot(Journey.Stage.Complete,"Ready"+round);
+                yield return Use(trip.envoy);
+                Shot("18-ready"+round);
+                game.BoardInput(1,true,false);
+                Check(game.AtBoard && guild.Active==job && guild.Rank==round-1,"cannot replace pending payment");
+                game.BoardInput(-1,true,false);
+                yield return null;
+                if (job==road) hp+=game.rules.guildHealth;
+                else attack+=game.rules.guildAttack;
+                Check(guild.Rank==round && guild.Active==null && job.Delivered && hero.MaxHP==hp && bag.Attack==attack,
+                    $"promotion {guild.Title} hp={hp} attack={attack}");
+                Snapshot(Journey.Stage.Complete,"Paid"+round);
+                Shot("19-rank"+round);
+                game.Interact();
+                game.BoardInput(System.Array.IndexOf(guild.Jobs,job)-game.Selected,true,false);
+                Check(game.AtBoard && guild.Rank==round && guild.Active==null,"duplicate payment blocked");
+                yield return null;
+                Shot("20-board"+round);
+                game.BoardInput(0,false,true);
+                if (round==1)
+                {
+                    game.Interact();
+                    game.BoardInput(0,true,false);
+                    yield return null;
+                }
+            }
+            bag.Equip(bag.Ember);
+            bag.Equip(bag.Ember);
+            Check(hero.MaxHP==hp && bag.Attack==attack && trip.Rebuilt && !trip.HasEmber && trip.Level==2 &&
+                JsonUtility.ToJson(game.Record)==record,"guild preserves gear, level, forge and trial record");
+            yield return Use(trip.departure);
+            Frame(reset:true);
+            yield return null;
+            while (game.Blade.Action!=BladeState.Phase.Free) { Frame(); yield return null; }
+            var target=game.enemies.First(e=>!e.Unit.elite).Unit;
+            until=game.Now+8;
+            while (target.HP==target.MaxHP && game.Now<until)
+            {
+                var gap=target.Position-hero.Position;
+                bool strike=gap.magnitude<(bag.Weapon==0 ? 1.97f : 4.6f);
+                Frame(strike ? Vector3.zero : gap.normalized,strike,aim:target);
+                yield return null;
+            }
+            int basic=bag.Weapon==0 ? game.rules.damage[game.Blade.Cut] : bag.Weapon==1 ? game.rules.arrow : game.rules.bolt;
+            Check(target.HP==Mathf.Max(0,target.MaxHP-basic-attack) && guild.Rank==2,"guild damage after refresh "+(basic+attack));
+        }
+
         IEnumerator Resume()
         {
             yield return null;
@@ -570,10 +725,10 @@ namespace Ember
                 bag.Items.All(i=>!i.Owned || !i.Drop),"consistent workshop and drops");
             Check(trip.HasEmber==(trip.Progress==Journey.Stage.Carrying || trip.Progress==Journey.Stage.Returned) &&
                 !trip.ClaimEmber(),"no duplicate grant on load");
-            Check(bag.Items.Where(i=>bag.Equipped(i)==i).Sum(i=>i.Attack)==bag.Attack &&
-                hero.MaxHP==game.rules.health+(trip.Level-1)*game.rules.levelHealth+
+            Check(trip.Guild.Attack+bag.Items.Where(i=>bag.Equipped(i)==i).Sum(i=>i.Attack)==bag.Attack &&
+                hero.MaxHP==game.rules.health+(trip.Level-1)*game.rules.levelHealth+trip.Guild.Health+
                 bag.Items.Where(i=>bag.Equipped(i)==i).Sum(i=>i.Health),"recomputed stats");
-            Debug.Log($"RESUME {trip.Progress} {trip.Region} weapon={bag.Weapon} attack={bag.Attack} alive={game.Living} time={game.Record.Seconds}");
+            Debug.Log($"RESUME {trip.Progress} {trip.Region} weapon={bag.Weapon} attack={bag.Attack} alive={game.Living} time={game.Record.Seconds} rank={trip.Guild.Rank} active={trip.Guild.Current} marks={trip.Guild.Marks.Length}");
             game.Save.Write();
             if (args.Contains("-blockedSave"))
             {
@@ -587,7 +742,18 @@ namespace Ember
                 Check(bag.WearingEmber && trip.Level==2 && !trip.king.Unit.Alive,"completed kit persists");
                 Frame(reset:true);
                 yield return null;
-                Check(game.Living==5 && trip.Level==2 && trip.Rebuilt && !trip.HasEmber,"post-load refresh");
+                Check((trip.InVillage || game.Living==game.Foes.Length) && trip.Level==2 && trip.Rebuilt && !trip.HasEmber,"post-load refresh");
+                if (trip.Guild.Active?.Ready==true)
+                {
+                    var job=trip.Guild.Active;
+                    int rank=trip.Guild.Rank;
+                    yield return Use(trip.envoy);
+                    game.BoardInput(0,true,false);
+                    yield return null;
+                    Check(job.Delivered && trip.Guild.Rank==rank+1 && !game.AtBoard && game.Save.Warning==null,
+                        "payment after reload");
+                }
+                if (guildCheck) yield return Bounties();
             }
             Exit(errors==0?0:1);
         }

@@ -14,6 +14,11 @@ namespace Ember
         CanvasGroup world;
         Image health, packPanel;
         TextMeshProUGUI actions, details, totals;
+        Image board, selection;
+        TextMeshProUGUI badge, boardHint, boardKeys;
+        readonly Image[] contracts=new Image[2], seals=new Image[2];
+        readonly TextMeshProUGUI[] contractState=new TextMeshProUGUI[2];
+        int lastContract=-1;
         readonly TextMeshProUGUI[] rows=new TextMeshProUGUI[10];
         static readonly string[] skills={"回旋斩","架势反击","贯穿箭","后撤射击","火球","冰环"};
         static readonly string[] effects={
@@ -31,6 +36,7 @@ namespace Ember
         readonly TextMeshProUGUI[] hits = new TextMeshProUGUI[10];
         readonly float[] expiry = new float[10];
         readonly Vector3[] positions = new Vector3[10];
+        readonly bool[] bountyHits = new bool[10];
         int next;
         float toastUntil;
 
@@ -176,11 +182,73 @@ namespace Ember
             details=Label(panel,mid,154,0,362,318,"",17,pale,TextAlignmentOptions.Left);
             Label(panel,mid,0,-224,744,36,"W S   选择                 Enter   装备 / 卸下                 B / Esc   返回",17,amber);
             packPanel.gameObject.SetActive(false);
+            BuildBoard(canvas.transform,mid);
             warning=Label(canvas.transform,new Vector2(.5f,1),0,-82,460,32,"",17,amber);
             warning.outlineColor=ink;
             warning.outlineWidth=.32f;
             Notice(game.Save.Loaded ? "已读取旅程   /   "+game.Quest.Objective(game.Elite.Alive,game.Bag) :
                 "栖火村    /    靠近公会使者，按 F 交谈",3);
+        }
+
+        void BuildBoard(Transform canvas,Vector2 mid)
+        {
+            board=Box(canvas,mid,0,0,0,0,Hex("06151e",.54f));
+            board.rectTransform.anchorMin=Vector2.zero;
+            board.rectTransform.anchorMax=Vector2.one;
+            var panel=Box(board.transform,mid,0,0,832,460,Hex("0b212b",.99f)).transform;
+            Box(panel,mid,0,228,832,4,amber);
+            Label(panel,mid,-224,177,304,50,"公会悬赏",30,amber,TextAlignmentOptions.Left);
+            badge=Label(panel,mid,138,175,476,36,"",18,sea,TextAlignmentOptions.Right);
+            Box(panel,mid,0,136,752,1,Hex("425760"));
+            for (int i=0;i<contracts.Length;i++)
+            {
+                var job=game.Quest.Guild.Jobs[i];
+                contracts[i]=Box(panel,mid,0,60-i*126,752,112,ink);
+                var row=contracts[i].transform;
+                var seal=seals[i]=Box(row,mid,-318,0,48,48,amber);
+                seal.rectTransform.localRotation=Quaternion.Euler(0,0,45);
+                Box(seal.transform,mid,0,0,43,43,Hex("102630"));
+                Label(row,mid,-318,0,56,46,i==0 ? "I" : "II",24,ivory);
+                Label(row,mid,-83,19,376,40,job.Title,24,ivory,TextAlignmentOptions.Left);
+                Label(row,mid,-83,-20,376,32,job.Goal,17,pale,TextAlignmentOptions.Left);
+                contractState[i]=Label(row,mid,222,18,244,38,"",18,amber,TextAlignmentOptions.Right);
+                Label(row,mid,222,-20,244,32,job.Reward,17,sea,TextAlignmentOptions.Right);
+            }
+            selection=Box(panel,mid,-374,60,4,112,amber);
+            boardHint=Label(panel,mid,0,-154,752,32,"",17,pale);
+            boardKeys=Label(panel,mid,0,-195,752,38,"",18,amber);
+            board.gameObject.SetActive(false);
+        }
+
+        void DrawBoard()
+        {
+            board.gameObject.SetActive(game.AtBoard);
+            if (!game.AtBoard) { lastContract=-1; return; }
+            if (lastContract==game.Selected) return;
+            lastContract=game.Selected;
+            selection.rectTransform.anchoredPosition=new Vector2(-374,60-game.Selected*126);
+            var guild=game.Quest.Guild;
+            badge.text=$"{guild.Title}行者     /     已交付  {guild.Rank}/2";
+            for (int i=0;i<contracts.Length;i++)
+            {
+                var job=guild.Jobs[i];
+                bool focus=game.Selected==i;
+                contracts[i].color=focus ? Hex("24505a") : Hex("15333d");
+                seals[i].color=focus ? amber : Hex("54707a");
+                string state=job.Delivered ? "已交付" : job.Ready ? "待交付" : guild.Active==job ? "追踪中" :
+                    job.Marks.Count>0 ? "已暂停" : guild.CanSelect(job) ? "可接取" : "需先交付";
+                contractState[i].text=state+"     "+job.Count;
+                contractState[i].color=job.Delivered ? sea : focus ? amber : pale;
+            }
+            var selected=guild.Jobs[game.Selected];
+            string nextRank=guild.Rank==0 ? "铜章" : "银章";
+            boardHint.text=guild.Rank==2 ? "两份悬赏均已交付，奖励永久生效。" :
+                guild.Active?.Ready==true ? $"交付「{guild.Active.Title}」，晋升{nextRank}行者。" :
+                guild.Active!=null ? "切换悬赏会保留进度。仅追踪中的目标计入悬赏，篝火可刷新敌人。" :
+                $"交付后晋升{nextRank}行者。接取后击败指定目标，每份奖励限领一次。";
+            string action=selected.Ready ? "交付并晋升" : selected==guild.Active ? "继续追踪" :
+                guild.Active!=null ? "切换悬赏" : selected.Marks.Count>0 ? "恢复追踪" : "接取悬赏";
+            boardKeys.text="W S   选择            "+(guild.CanSelect(selected) ? "Enter   "+action+"            " : "")+"Esc   返回";
         }
 
         public void Notice(string value,float duration=2.4f)
@@ -189,11 +257,12 @@ namespace Ember
             toastUntil=game.Now+duration;
         }
 
-        public void Damage(Fighter unit,int damage)
+        public void Damage(Fighter unit,int damage,bool bountyTarget=false)
         {
             int i=next++ % hits.Length;
             hits[i].SetText("-{0}",damage);
             hits[i].color = unit == game.player ? red : amber;
+            bountyHits[i]=bountyTarget;
             positions[i] = unit.Position + Vector3.up*(unit.elite ? 3.45f : 2.12f);
             expiry[i] = game.Now + .58f;
         }
@@ -242,7 +311,14 @@ namespace Ember
             region.text=trip.InVillage ? "栖火村   ·   F 交谈或出发" : trip.InVault ?
                 "沉炉地牢   ·   击杀守军恢复生命" : "林间哨所   ·   右侧林缘可绕行";
             if (trip.Progress==Journey.Stage.Complete)
-                region.text=$"用时 {game.Record.Duration}   ·   败退 {game.Record.defeats} 次";
+            {
+                var guild=trip.Guild;
+                var job=guild.Active;
+                rank.text=$"{guild.Title}  ·  {trip.Level} 级";
+                chapter.text=job==null ? $"公会悬赏    /    已交付 {guild.Rank}/2" : $"{job.Title}    /    {job.Count}";
+                region.text=job==null ? "冷炉余光已完成   ·   Esc 查看记录" :
+                    job.Ready ? "待交付   ·   "+job.Reward : "追踪中   ·   "+job.Reward;
+            }
             void Sign(int index,Transform spot,string label,float height)
             {
                 var text=landmarks[index];
@@ -259,7 +335,8 @@ namespace Ember
             }
             if (trip.InVillage)
             {
-                Sign(0,trip.envoy,trip.Progress==Journey.Stage.Offer ? "公会使者  ·  委托" : "公会使者",2.46f);
+                Sign(0,trip.envoy,trip.Progress==Journey.Stage.Offer ? "公会使者  ·  委托" :
+                    trip.Progress==Journey.Stage.Complete ? "公会使者  ·  悬赏" : "公会使者",2.46f);
                 Sign(1,trip.smith,trip.Rebuilt ? "铁匠  ·  开炉" : trip.HasEmber ? "铁匠  ·  修复" : "铁匠  ·  冷炉",2.27f);
                 Sign(2,trip.departure,"林间哨所",2.12f);
             }
@@ -281,7 +358,8 @@ namespace Ember
         void LateUpdate()
         {
             if (!root) return;
-            world.alpha=game.Browsing || game.Paused ? 0 : 1;
+            world.alpha=game.Browsing || game.Paused || game.AtBoard ? 0 : 1;
+            DrawBoard();
             DrawPack();
             var hero = game.player;
             float hp=(float)hero.HP/hero.MaxHP;
@@ -339,10 +417,16 @@ namespace Ember
                 bars[i].rectTransform.anchoredPosition=boss ? new Vector2(scale.x*.5f,scale.y-(noticePanel.gameObject.activeSelf ? 122 : 62)) :
                     new Vector2(x,Mathf.Min(p.y*scale.y,scale.y-margin));
                 fills[i].rectTransform.localScale=new Vector3((float)u.HP/u.MaxHP,1,1);
-                tellPlates[i].gameObject.SetActive(e.Tell.Length>0);
-                tellPlates[i].rectTransform.sizeDelta=new Vector2(boss ? width+4 : 91,27);
+                bool wanted=game.Quest.Guild.Wanted(e) && !e.Winding && !e.Frozen;
+                tellPlates[i].gameObject.SetActive(wanted || e.Tell.Length>0);
+                tellPlates[i].rectTransform.sizeDelta=new Vector2(boss ? width+4 : wanted && e.Blocking ? 124 : 91,27);
                 tellPlates[i].color=e.Frozen ? Hex("1a6371") : e.Winding ? danger : ink;
-                tells[i].text=boss && (e.Winding || e.Frozen) ? "灰烬王     /     "+e.Tell : e.Tell;
+                tells[i].color=wanted ? amber : ivory;
+                tells[i].text=wanted ? e.role switch {
+                    Raider.Role.Archer => "悬赏·射手", Raider.Role.Shield => e.Blocking ? "悬赏·正面格挡" : "悬赏·盾卫",
+                    Raider.Role.King => "悬赏·灰烬王", _ => "悬赏·斥候"
+                } :
+                    boss && (e.Winding || e.Frozen) ? "灰烬王     /     "+e.Tell : e.Tell;
             }
             for (int i=0;i<hits.Length;i++)
             {
@@ -350,7 +434,9 @@ namespace Ember
                 hits[i].enabled=remaining>0;
                 if (remaining<=0) continue;
                 var p=cam.WorldToViewportPoint(positions[i]);
-                hits[i].rectTransform.anchoredPosition=new Vector2(p.x*scale.x,p.y*scale.y+(.58f-remaining)*94);
+                float x=p.x*scale.x;
+                if (bountyHits[i]) x+=x>scale.x-138 ? -94 : 94;
+                hits[i].rectTransform.anchoredPosition=new Vector2(x,p.y*scale.y+(.58f-remaining)*94);
                 hits[i].alpha=Mathf.Clamp01(remaining*6);
             }
         }

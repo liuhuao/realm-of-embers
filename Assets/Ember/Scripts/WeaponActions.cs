@@ -16,7 +16,7 @@ namespace Ember
         {
             int damage=e.Wound(power+Bag.Attack,player.Position);
             Quest.TryFinish(this);
-            hud.Damage(e.Unit,damage);
+            hud.Damage(e.Unit,damage,Quest.Guild.Wanted(e));
             cameraRig.Impact(Blade.Cut==2 ? .107f : .054f);
             if (e.Unit.Alive) return;
             Changed();
@@ -25,10 +25,17 @@ namespace Ember
                 if (!e.Unit.elite) player.Heal(rules.killHeal);
                 else hud.Notice(Quest.ClaimEmber() ? "灰烬王已倒下   /   获得任务火种" :
                     Quest.Rebuilt ? "灰烬王已倒下   /   村庄炉火长明" : "灰烬王已倒下   /   火种仍在身上",5);
-                return;
             }
-            Bag.Reward(e);
-            if (e.Unit.elite) hud.Notice("哨所夺回   /   精英已击败",4f);
+            else
+            {
+                Bag.Reward(e);
+                if (e.Unit.elite) hud.Notice("哨所夺回   /   精英已击败",4f);
+            }
+            if (Quest.Guild.Credit(e))
+            {
+                var job=Quest.Guild.Active;
+                hud.Notice(job.Ready ? job.Title+"达成   /   回村找公会使者交付" : job.Title+"   /   "+job.Count,4);
+            }
         }
 
         LineRenderer Trace(int count,bool fire)

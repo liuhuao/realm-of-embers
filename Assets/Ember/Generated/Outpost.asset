@@ -21,6 +21,8 @@ MonoBehaviour:
   chainWindow: 1
   health: 100
   levelHealth: 10
+  guildHealth: 12
+  guildAttack: 4
   damage: 140000001700000025000000i
   length:
   - 0.47
