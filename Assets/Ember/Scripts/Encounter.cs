@@ -26,6 +26,9 @@ namespace Ember
         public Pack Bag { get; private set; }
         public bool Browsing { get; private set; }
         public int Selected { get; private set; }
+        public TrialRecord Record { get; internal set; } = new();
+        internal AdventureSave Save { get; private set; }
+        bool pendingSave;
         CharacterController motor;
         float protection, windupGap, down, dodgeStep;
         bool checking;
@@ -38,6 +41,7 @@ namespace Ember
             Application.targetFrameRate = 90;
             Application.runInBackground = true;
             Quest = Instantiate(Resources.Load<GameObject>("ColdEmber")).GetComponent<Journey>();
+            Quest.Bind();
             cameraRig.Bind(this);
             field.Bake();
             Quest.vault.Bake();
@@ -48,11 +52,30 @@ namespace Ember
             motor = player.GetComponent<CharacterController>();
             Blade = new BladeState(rules);
             Bag = new Pack(this);
-            Arrive(Quest.villageSpawn);
-            hud.Bind(this);
             checking = Environment.GetCommandLineArgs().Contains("-emberCheck");
+            string folder=Application.isEditor ? "Logs/EditorSave" : Application.persistentDataPath;
+            Save=new AdventureSave(this,checking ? PlayCheck.SaveFolder() : folder);
+            Save.Load();
+            if (!Save.Loaded) Bag.StockCamp();
+            pendingSave=false;
+            Arrive(Quest.InVillage ? Quest.villageSpawn : Camp.arrival);
+            hud.Bind(this);
             if (checking)
                 gameObject.AddComponent<PlayCheck>().Begin(this);
+        }
+
+        internal void Changed() => pendingSave=true;
+
+        void LateUpdate()
+        {
+            if (!pendingSave) return;
+            pendingSave=false;
+            Save.Write();
+        }
+
+        void OnApplicationQuit()
+        {
+            if (!checking && Save!=null && Quest.Progress!=Journey.Stage.Offer) Save.Write();
         }
 
         public bool CanWindUp(Raider e)
@@ -83,8 +106,7 @@ namespace Ember
             }
             if (key.escapeKey.wasPressedThisFrame)
             {
-                Paused = !Paused;
-                Time.timeScale = Paused ? 0 : 1;
+                TogglePause();
             }
             if (Paused)
             {
@@ -103,6 +125,13 @@ namespace Ember
                 mouse.leftButton.wasPressedThisFrame,key.spaceKey.wasPressedThisFrame,key.rKey.wasPressedThisFrame,Time.deltaTime,skill);
         }
 
+        internal void TogglePause()
+        {
+            Paused=!Paused;
+            Time.timeScale=Paused ? 0 : 1;
+            if (Paused && Quest.Progress!=Journey.Stage.Offer) Changed();
+        }
+
         public void Interact()
         {
             if (!player.Alive || Paused || Browsing) return;
@@ -114,7 +143,13 @@ namespace Ember
             var spot=Quest.Nearby(player.Position);
             if (!spot) return;
             if (Blade.Action!=BladeState.Phase.Free) hud.Notice("动作结束后可交互");
-            else Quest.Interact(this,spot);
+            else
+            {
+                var stage=Quest.Progress;
+                var area=Quest.Region;
+                Quest.Interact(this,spot);
+                if (stage!=Quest.Progress || area!=Quest.Region) Changed();
+            }
         }
 
         public void TogglePack()
@@ -124,15 +159,17 @@ namespace Ember
                 hud.Notice("动作结束后可打开背包");
                 return;
             }
-            if (!Browsing) Selected=Bag.Weapon;
+            if (!Browsing) Selected=Quest.Progress==Journey.Stage.Forged && !Bag.WearingEmber ? Pack.EmberIndex : Bag.Weapon;
             Browsing=!Browsing;
             Time.timeScale=Browsing ? 0 : 1;
+            if (!Browsing && Quest.Progress==Journey.Stage.Forged) hud.Notice(Quest.Objective(Elite.Alive,Bag));
         }
 
         public void Step(Vector3 motion, Vector3 aim, bool sprint, bool strike, bool dodge, bool reset, float dt, int skill=0)
         {
             if (Paused || Browsing) return;
             Now += dt;
+            Record.Tick(Quest,dt);
             if (skill!=0 && (Remaining(skill)>0 || Blade.Action!=BladeState.Phase.Free)) skill=0;
             windupGap -= dt;
             protection -= dt;
@@ -145,6 +182,7 @@ namespace Ember
             if (reset && CloseToFire)
             {
                 foreach (var enemy in Foes) enemy.ResetEnemy();
+                Changed();
                 windupGap = 0;
                 hud.Notice("余烬重燃   /   敌人已刷新");
             }
@@ -214,7 +252,7 @@ namespace Ember
             return direction;
         }
 
-        public void TakeHit(int amount)
+        public void TakeHit(int amount,Raider attacker)
         {
             if (!player.Alive || Safe) return;
             if (Now<guardUntil && Bag.Weapon==0)
@@ -230,7 +268,20 @@ namespace Ember
             recoil = -player.Forward * 2.1f;
             cameraRig.Impact(.138f);
             hud.Damage(player,amount);
-            if (!player.Alive) down = 1.6f;
+            if (!player.Alive)
+            {
+                down = 1.6f;
+                if (Quest.Progress!=Journey.Stage.Complete)
+                {
+                    Record.defeats++;
+                    Record.lastDefeat=attacker.role switch {
+                        Raider.Role.King => attacker.Sweeping ? "灰烬王横扫" : "灰烬王地火",
+                        Raider.Role.Shield => "盾击", Raider.Role.Archer => "射手瞄准",
+                        _ => attacker.Unit.elite ? "卫士重砸" : "斥候近战"
+                    };
+                    Changed();
+                }
+            }
         }
 
         internal void LeaveArea()
@@ -256,7 +307,7 @@ namespace Ember
         {
             LeaveArea();
             Arrive(Camp.arrival);
-            hud.Notice("重返篝火   /   本局清怪进度保留");
+            hud.Notice("重返篝火   /   清怪进度保留");
         }
 
         void OnDestroy() => Time.timeScale = 1;

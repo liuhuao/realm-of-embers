@@ -1,6 +1,6 @@
 # 余烬之境 · 冷炉余光
 
-原创 3D 单机动作 RPG 第三阶段试玩版，版本 0.3.0。在栖火村按 F 向公会使者接取「冷炉余光」，再和铁匠交谈。从北门前往林间哨所，穿过双柱石门击败余烬卫士，在祭坛后按 F 进入沉炉地牢。击败灰烬王后自动获得一枚火种，从王座后的门回村完成委托。倒下会回本区篝火，关掉游戏则结束本局。
+原创 3D 单机动作 RPG 第四阶段试玩版，版本 0.4.0。在栖火村按 F 向公会使者接取「冷炉余光」，再和铁匠交谈。从北门前往林间哨所，穿过双柱石门击败余烬卫士，在祭坛后按 F 进入沉炉地牢。击败灰烬王后携火种回村，在铁匠旁按 F 修复冷炉，再按 F 锻造焰心石。按 B 打开背包，Enter 装备，回哨所试用。若已清场，到篝火旁按 R 刷新敌人。
 
 ## 试玩
 
@@ -13,11 +13,13 @@
 
 哨所篝火旁按两次 F 拾取弓和杖。B 开关背包，W/S 或上下键选择，Enter 换装或卸下防具。右键和 C 使用武器技能，同一按键的冷却跨武器保留。哨所可沿右侧林缘绕行。地牢中横移避开射线，绕背对付盾卫。灰烬王横扫时可闪到背后，地火亮起后要走出圆圈。
 
+游戏自动保存到 `%USERPROFILE%\AppData\LocalLow\Ember Workshop\EmberRealm\journey.json`，上一个有效版本为 `journey.json.bak`。再次打开会从所在区域安全点继续。想重玩时先退出，将这两个文件一起移入单独的备份目录。编辑器试玩使用项目下的 `Logs/EditorSave`，自动验证另用隔离目录。
+
 ## 工程
 
 用 Unity Hub 将本目录作为本地项目打开。编辑器版本为 6000.7.1f1，打开 `Assets/Ember/Scenes/Outpost.unity` 后点 Play。检查器可调整 `Assets/Ember/Generated/Outpost.asset`。源代码包已含制作好的 FBX 与动画，无需重新运行建模或装配脚本。若通过 Git 获取，先确认 Git LFS 文件已取回。
 
-Blender 5.3.1 可直接打开 ArtSource 中的八个 .blend。模型均为本项目独立制作，使用程序化网格、逐面投影 UV 与共享材质。Unity 的 URP 基础设置、TextMeshPro 运行资源和 Liberation Sans 来自本机安装的 Unity 包，随附字体许可见 Assets/TextMesh Pro/Fonts。
+Blender 5.3.1 可直接打开 ArtSource 中的九个 .blend。模型均为本项目独立制作，使用程序化网格、逐面投影 UV 与共享材质。Unity 的 URP 基础设置、TextMeshPro 运行资源和 Liberation Sans 来自本机安装的 Unity 包，随附字体许可见 Assets/TextMesh Pro/Fonts。
 
 ## 命令行复验
 
@@ -34,7 +36,8 @@ if ($game.ExitCode -ne 0) { throw '检查 Logs/trial.log' }
 ```
 
 - 只检查场景与战斗规则时，将入口换为 `Ember.Editor.Outpost.Verify`。编辑器实战入口为 `Ember.Editor.Outpost.PlayTest`，使用 `-emberCheck` 替换 `-quit`，协程会在完成时退出。默认绕行哨所并完成委托。追加 `-clearRoad` 做哨所清场、地牢复战及重复领取检查，默认用剑，可再加 `-bow` 或 `-staff`。
-- 独立包的 `-emberCheck` 不加 `-batchmode` 时还会将相机帧保存到运行目录的 PlayChecks。正常试玩无需参数。
+- 独立包的 `-emberCheck` 不加 `-batchmode` 时还会将相机帧和分段存档保存到运行目录的 PlayChecks。追加 `-measure` 跳过截图，打印帧间隔分位数。正常试玩无需参数。
+- 要验证跨进程读档，从上述图形试玩日志的 `TRIAL SAVE` 找到 journey.json 所在目录，执行 `& ./Tools/Verify-Saves.ps1 -Player 'Builds/EmberRealm/EmberRealm.exe' -Snapshots '快照目录'`。脚本只向新建的 Logs/reload-* 目录写入测试数据。确认 13 行 `RELOAD OK`。
 - `Tools/build_art.py` 和 `Ember.Editor.Outpost.Assemble` 仅用于完整再生成。前者写入同名 Blender 和 FBX 资产，后者会重建场景。先保留手工修改，建议只在测试副本中使用。
 - 如需在测试副本重新生成第三阶段模型，可执行 `& 'E:\blender-5.3.1-windows-x64\blender.exe' -b --factory-startup --python-exit-code 1 --python Tools/build_art.py -- --phase3`。用 `Ember.Editor.Outpost.BuildJourney` 重新装配村庄、哨所出入口和地牢，会覆盖 `ColdEmber.prefab`，不会重建哨所场景。
 
@@ -42,4 +45,4 @@ if ($game.ExitCode -ne 0) { throw '检查 Logs/trial.log' }
 
 [游戏设计](Docs/GDD.md) · [技术架构](Docs/TDD.md) · [资源制作](Docs/ArtPipeline.md) · [可行性与路线](Docs/Roadmap.md) · [测试报告](Docs/TestReport.md) · [项目规则](AGENTS.md)
 
-本版仅在当局保留进度，尚未加入音效和音乐。铁匠铺修复、锻造和 JSON 存档属于第四阶段。
+本版面向 Windows 横屏键鼠，尚未加入音效和音乐。首次游玩 15～30 分钟为设计目标，真人测试结果待补。

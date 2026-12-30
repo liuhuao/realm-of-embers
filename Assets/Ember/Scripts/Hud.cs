@@ -11,6 +11,7 @@ namespace Ember
         Encounter game;
         TMP_FontAsset font;
         RectTransform root;
+        CanvasGroup world;
         Image health, packPanel;
         TextMeshProUGUI actions, details, totals;
         readonly TextMeshProUGUI[] rows=new TextMeshProUGUI[10];
@@ -21,7 +22,7 @@ namespace Ember
             "命中后爆炸，波及周围敌人","冻结周围敌人，短暂中断行动"
         };
         readonly Image[] pips = new Image[2];
-        TextMeshProUGUI vital, prompt, quest, chapter, region, toast, defeat, menu;
+        TextMeshProUGUI vital, prompt, quest, chapter, region, toast, defeat, menu, rank, warning;
         readonly TextMeshProUGUI[] landmarks=new TextMeshProUGUI[3];
         Image noticePanel, interaction, playerMark;
         Image[] tellPlates;
@@ -85,8 +86,11 @@ namespace Ember
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = new Vector2(1280,720);
             scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.Expand;
-            root = (RectTransform)canvas.transform;
             var mid = new Vector2(.5f,.5f);
+            root=Rect(canvas.transform,"Field HUD",mid,0,0,0,0);
+            root.anchorMin=Vector2.zero;
+            root.anchorMax=Vector2.one;
+            world=root.gameObject.AddComponent<CanvasGroup>();
             var left = Vector2.up;
             var right = Vector2.one;
             var upper = new Vector2(.5f,1);
@@ -127,7 +131,7 @@ namespace Ember
             Box(crest.transform,mid,0,0,34,34,Hex("19414a"));
             Box(crest.transform,mid,0,0,15,15,sea);
             Box(crest.transform,mid,0,0,6,6,ivory);
-            Label(root,left,151,-44,114,27,"余烬行者",17,ivory,TextAlignmentOptions.Left);
+            rank=Label(root,left,151,-44,114,27,"",17,ivory,TextAlignmentOptions.Left);
             vital=Label(root,left,239,-44,92,27,"",16,ivory,TextAlignmentOptions.Right);
             Box(root,left,190,-66,192,10,Hex("45525a"));
             health=Box(root,left,190,-66,192,10,sea);
@@ -157,9 +161,10 @@ namespace Ember
             defeat=Label(root,mid,0,0,570,100,"余烬未熄   /   返回篝火",31,ivory);
             defeat.outlineWidth=.28f;
             defeat.outlineColor=ink;
-            var pause = Box(root,mid,0,0,420,188,ink);
-            menu=Label(pause.transform,mid,0,0,404,176,"<size=32>旅途暂停</size>\n\nEsc   继续冒险          Q   退出游戏",18,amber);
-            packPanel=Box(root,mid,0,0,802,540,Hex("0b212b",.99f));
+            var pause = Box(canvas.transform,mid,0,0,500,296,ink);
+            Box(pause.transform,mid,0,146,500,4,amber);
+            menu=Label(pause.transform,mid,0,0,478,274,"",18,ivory);
+            packPanel=Box(canvas.transform,mid,0,0,802,540,Hex("0b212b",.99f));
             var panel=packPanel.transform;
             Box(panel,mid,0,268,802,4,amber);
             Label(panel,mid,-228,220,270,55,"行者背包",30,amber,TextAlignmentOptions.Left);
@@ -171,7 +176,11 @@ namespace Ember
             details=Label(panel,mid,154,0,362,318,"",17,pale,TextAlignmentOptions.Left);
             Label(panel,mid,0,-224,744,36,"W S   选择                 Enter   装备 / 卸下                 B / Esc   返回",17,amber);
             packPanel.gameObject.SetActive(false);
-            Notice("栖火村    /    靠近公会使者，按 F 交谈",3);
+            warning=Label(canvas.transform,new Vector2(.5f,1),0,-82,460,32,"",17,amber);
+            warning.outlineColor=ink;
+            warning.outlineWidth=.32f;
+            Notice(game.Save.Loaded ? "已读取旅程   /   "+game.Quest.Objective(game.Elite.Alive,game.Bag) :
+                "栖火村    /    靠近公会使者，按 F 交谈",3);
         }
 
         public void Notice(string value,float duration=2.4f)
@@ -208,7 +217,7 @@ namespace Ember
             {
                 var gear=bag.Items[i];
                 rows[i].color=i==index ? amber : gear.Owned ? ivory : Hex("91a7ab");
-                string state=bag.Equipped(gear)==gear ? "已装备" : gear.Owned ? "背包中" : "未拾取";
+                string state=bag.Equipped(gear)==gear ? "已装备" : gear.Owned ? "背包中" : gear==bag.Ember ? "待锻造" : "未拾取";
                 rows[i].text=$"{(i==index ? ">" : " ")}   {gear.Name}     {state}";
             }
             var item=bag.Items[index];
@@ -217,16 +226,23 @@ namespace Ember
                 $"右键   {skills[2*index]}\n{effects[2*index]}\n\nC   {skills[2*index+1]}\n{effects[2*index+1]}" :
                 $"{item.Stats}\n\n同部位装备\n"+(current==null ? "空" : current.Name+"\n"+current.Stats);
             string hint=item.Owned ? "" : index<3 ? "篝火旁按 F 拾取" : index==7 || index==9 ? "击败余烬卫士后拾取" : "击败石道斥候后拾取";
+            if (item==current && index>=3) info=item.Stats+"\n\n已穿戴此装备，再按 Enter 卸下";
+            if (item==bag.Ember) hint=!item.Owned ? "修复村里的铁匠铺后锻造" :
+                bag.WearingEmber ? "锻造饰品   /   每次命中增加伤害" :
+                current==null ? "按 Enter 装备" : "按 Enter 装备，将替换当前饰品";
             details.text=$"<size=26><color=#FFD17C>{item.Name}</color></size>\n\n{info}\n\n<color=#50DCCA>{hint}</color>";
         }
 
         void DrawJourney(Camera cam,Vector2 size)
         {
             var trip=game.Quest;
-            chapter.text=trip.HasEmber ? "冷炉余光     /     火种 × 1" : "冷炉余光";
-            quest.text=trip.Objective(game.Elite.Alive);
+            rank.text=$"行者  ·  {trip.Level} 级";
+            chapter.text=trip.HasEmber ? "冷炉余光     /     火种 × 1" : trip.Rebuilt ? "冷炉余光     /     炉火重燃" : "冷炉余光";
+            quest.text=trip.Objective(game.Elite.Alive,game.Bag);
             region.text=trip.InVillage ? "栖火村   ·   F 交谈或出发" : trip.InVault ?
                 "沉炉地牢   ·   击杀守军恢复生命" : "林间哨所   ·   右侧林缘可绕行";
+            if (trip.Progress==Journey.Stage.Complete)
+                region.text=$"用时 {game.Record.Duration}   ·   败退 {game.Record.defeats} 次";
             void Sign(int index,Transform spot,string label,float height)
             {
                 var text=landmarks[index];
@@ -244,7 +260,7 @@ namespace Ember
             if (trip.InVillage)
             {
                 Sign(0,trip.envoy,trip.Progress==Journey.Stage.Offer ? "公会使者  ·  委托" : "公会使者",2.46f);
-                Sign(1,trip.smith,"铁匠  ·  冷炉",2.27f);
+                Sign(1,trip.smith,trip.Rebuilt ? "铁匠  ·  开炉" : trip.HasEmber ? "铁匠  ·  修复" : "铁匠  ·  冷炉",2.27f);
                 Sign(2,trip.departure,"林间哨所",2.12f);
             }
             else
@@ -265,6 +281,7 @@ namespace Ember
         void LateUpdate()
         {
             if (!root) return;
+            world.alpha=game.Browsing || game.Paused ? 0 : 1;
             DrawPack();
             var hero = game.player;
             float hp=(float)hero.HP/hero.MaxHP;
@@ -272,6 +289,16 @@ namespace Ember
             health.color=hp <= .3f ? red : sea;
             vital.SetText("{0} / {1}",hero.HP,hero.MaxHP);
             menu.transform.parent.gameObject.SetActive(game.Paused);
+            warning.enabled=game.Save.Warning!=null;
+            if (warning.enabled) warning.text=game.Save.Warning;
+            if (game.Paused)
+            {
+                var record=game.Record;
+                string status=game.Quest.Progress==Journey.Stage.Offer ? "尚未接取委托" :
+                    game.Save.Warning!=null ? "请检查存档提示" : "已保存   /   下次从本区域安全点继续";
+                menu.text=$"<size=30><color=#FFD17C>旅途暂停</color></size>\n\n冷炉余光     {record.Duration}     败退 {record.defeats} 次\n"+
+                    $"最近败退    {record.lastDefeat}\n{record.Longest}\n\n<color=#50DCCA>{status}</color>\n\nEsc   继续冒险          Q   退出游戏";
+            }
             defeat.enabled=!hero.Alive;
             noticePanel.gameObject.SetActive(game.Now < toastUntil && hero.Alive);
             for (int i=0;i<2;i++)

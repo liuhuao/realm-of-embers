@@ -156,6 +156,20 @@ namespace Ember.Editor
             var trip=AssetDatabase.LoadAssetAtPath<Journey>(JourneyPath);
             Require(trip && trip.departure && trip.villageSpawn && trip.envoy && trip.smith &&
                 trip.vaultGate && trip.campExit && trip.retreat && trip.homeGate,"ColdEmber areas and gates");
+            var forge=trip.transform.Find("Hearthvale/ColdForge");
+            var kit=AssetDatabase.LoadAssetAtPath<GameObject>(RigImport.Folder+"Resources/Forgework.fbx");
+            Require(forge && kit && !kit.GetComponentInChildren<Collider>() && rules.levelHealth>0,"repair kit");
+            var repair=Object.Instantiate(kit);
+            var meshKit=repair.GetComponentInChildren<MeshFilter>().sharedMesh;
+            var renderer=repair.GetComponentInChildren<MeshRenderer>();
+            var bounds=renderer.bounds;
+            Require(meshKit.uv.Length==meshKit.vertexCount && meshKit.normals.All(n=>n.sqrMagnitude>.9f) &&
+                meshKit.normals.Length==meshKit.vertexCount && bounds.max.y>3.5f && bounds.max.y<4 &&
+                bounds.min.y>0 && bounds.max.z>1.5f,"forge dimensions and normals");
+            Require(renderer.sharedMaterials.All(m=>m && AssetDatabase.GetAssetPath(m).StartsWith(Art)) &&
+                renderer.sharedMaterials.Any(m=>m.name=="Fire"),"forge palette");
+            Debug.Log($"FORGE VERIFIED {bounds} triangles={meshKit.triangles.Length/3}");
+            Object.DestroyImmediate(repair);
             Require(trip.guards.Length==4 && trip.guards.Select(e=>e.role).Distinct().Count()==4 &&
                 trip.king.role==Raider.Role.King && trip.guards.Count(e=>e.GetComponent<Fighter>().elite)==1,"vault roster");
             Require(trip.vault.fire && trip.vault.arrival && trip.vault.barriers.Length>20,"vault navigation");

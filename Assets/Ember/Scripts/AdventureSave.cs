@@ -13,6 +13,28 @@ namespace Ember
         public string lastDefeat="无";
         public float Seconds => village+woods+vault+king+returnTrip+rebuilding+trial;
         public string Duration => $"{(int)Seconds/60:00}:{(int)Seconds%60:00}";
+        public string Longest
+        {
+            get
+            {
+                if (Seconds<1) return "";
+                string name="村内准备";
+                float time=village;
+                void Compare(string label,float value)
+                {
+                    if (value<=time) return;
+                    name=label;
+                    time=value;
+                }
+                Compare("林间哨所",woods);
+                Compare("沉炉地牢",vault);
+                Compare("灰烬王",king);
+                Compare("携火种回村",returnTrip);
+                Compare("修复与锻造",rebuilding);
+                Compare("试用装备",trial);
+                return $"用时最长    {name}   {(int)time/60:00}:{(int)time%60:00}";
+            }
+        }
 
         internal void Tick(Journey trip,float dt)
         {

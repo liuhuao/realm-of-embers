@@ -17,13 +17,27 @@ namespace Ember
         int samples, errors;
         float sampleSeconds;
         bool done;
+        static readonly string[] args=Environment.GetCommandLineArgs();
+        readonly bool measure=args.Contains("-measure");
+        int initialQuality;
+        readonly System.Collections.Generic.List<float> times=new();
+
+        internal static string SaveFolder() => Path.Combine(Directory.GetCurrentDirectory(),Application.isEditor ? "Logs/PlayChecks" : "PlayChecks",
+            args.Contains("-resumeCheck") ? "Resume" : Guid.NewGuid().ToString("N"));
+
         public void Begin(Encounter owner)
         {
             game=owner;
             hero=game.player;
+            initialQuality=QualitySettings.GetQualityLevel();
+            if (args.Contains("-lowCheck"))
+            {
+                QualitySettings.SetQualityLevel(0);
+                Debug.Log($"TRIAL QUALITY {initialQuality} -> {QualitySettings.GetQualityLevel()}");
+            }
             start=Time.realtimeSinceStartup;
             Application.logMessageReceived+=CountError;
-            StartCoroutine(Trial());
+            StartCoroutine(args.Contains("-resumeCheck") ? Resume() : Trial());
         }
 
         void CountError(string message,string stack,LogType kind)
@@ -36,6 +50,8 @@ namespace Ember
         void Update()
         {
             if (done) return;
+            if (measure && game.Quest.Progress!=Journey.Stage.Offer && !game.Browsing && !game.Paused)
+                times.Add(Time.unscaledDeltaTime*1000);
             if (errors>0) Exit(1);
             else if (Time.realtimeSinceStartup-start>150)
             {
@@ -48,6 +64,17 @@ namespace Ember
         {
             done=true;
             StopAllCoroutines();
+            if (args.Contains("-lowCheck"))
+            {
+                QualitySettings.SetQualityLevel(initialQuality);
+                Debug.Log("TRIAL QUALITY restored "+QualitySettings.GetQualityLevel());
+            }
+            if (measure && times.Count>0)
+            {
+                times.Sort();
+                float Percentile(float p) => times[Mathf.CeilToInt(times.Count*p)-1];
+                Debug.Log($"TIMING {Screen.width}x{Screen.height} quality={QualitySettings.GetQualityLevel()} vsync={QualitySettings.vSyncCount} cap={Application.targetFrameRate} n={times.Count} mean={times.Average():F3} p50={Percentile(.5f):F3} p95={Percentile(.95f):F3} p99={Percentile(.99f):F3} max={times.Last():F3} over33={times.Count(t=>t>33.333f)} ms");
+            }
             Debug.Log($"TRIAL EXIT {code} errors={errors} frames={samples} meanFps={samples/Mathf.Max(.001f,sampleSeconds):F1}");
 #if UNITY_EDITOR
             UnityEditor.EditorApplication.Exit(code);
@@ -72,7 +99,7 @@ namespace Ember
         void Shot(string title)
         {
 #if !UNITY_EDITOR
-            if (Application.isBatchMode) return;
+            if (Application.isBatchMode || measure) return;
             var folder=Path.Combine(Directory.GetCurrentDirectory(),"PlayChecks");
             Directory.CreateDirectory(folder);
             var path=Path.Combine(folder,title+".png");
@@ -154,6 +181,7 @@ namespace Ember
         IEnumerator Trial()
         {
             yield return null;
+            Debug.Log("TRIAL SAVE "+game.Save.PathName);
             yield return Village();
             Check(hero.HP==game.rules.health && game.Living==5 && game.CloseToFire,"fresh session");
             for (int i=0;i<14;i++) { Frame(); yield return null; }
@@ -192,10 +220,10 @@ namespace Ember
             Check(!hero.Alive,"defeat by enemies");
             while (!hero.Alive) { Frame(); yield return null; }
             Check(game.CloseToFire && game.Living==left && game.Blade.Charges==2,"checkpoint preserves kills");
+            Snapshot(Journey.Stage.Seeking,"Ground");
             Frame(reset:true);
             yield return null;
             Check(game.Living==5,"manual refresh");
-            var args=Environment.GetCommandLineArgs();
             int weapon=args.Contains("-bow") ? 1 : args.Contains("-staff") ? 2 : 0;
             var bag=game.Bag;
             game.Interact();
@@ -209,7 +237,7 @@ namespace Ember
             Shot("05-pack");
             game.TogglePack();
             Shot("detail-weapon");
-            bool clearRoad = Environment.GetCommandLineArgs().Contains("-clearRoad");
+            bool clearRoad = args.Contains("-clearRoad");
             if (clearRoad)
             {
                 bool primary=false, posed=false;
@@ -245,11 +273,11 @@ namespace Ember
                     }
                     while (bag.Nearby!=null) bag.Collect();
                 }
-                Check(bag.Items.Count(i=>i.Owned)==8,"collected soldier drops");
+                Check(bag.Items.Count(i=>i.Owned)==7 && !bag.Ember.Owned && !bag.Ember.Drop,"soldier drops exclude forged charm");
                 for (int i=3;i<=6;i++) bag.Equip(bag.Items[i]);
                 for (int i=0;i<14;i++) { Frame(); yield return null; }
                 Shot("detail-armour");
-                for (int i=0;i<6;i++) bag.Equip(bag.Items[8]);
+                for (int i=0;i<6;i++) bag.Equip(bag.Items[4]);
                 Check(hero.MaxHP==game.rules.health+53 && bag.Attack==0,"swap and remove without stacking");
                 bag.Equip(bag.Items[4]);
                 bag.Equip(bag.Items[6]);
@@ -326,8 +354,8 @@ namespace Ember
                 bag.Equip(bag.Items[5]);
                 bag.Equip(bag.Items[7]);
                 bag.Equip(bag.Items[9]);
-                Check(bag.Items.All(i=>i.Owned) && Mathf.Abs(bag.Speed-1.3f)<.001f &&
-                    hero.MaxHP==game.rules.health+20 && bag.Attack==9,"ten items and post combat stats");
+                Check(bag.Items.Count(i=>i.Owned)==9 && Mathf.Abs(bag.Speed-1.3f)<.001f &&
+                    hero.MaxHP==game.rules.health+20 && bag.Attack==9,"nine field items and post combat stats");
                 yield return null;
                 Shot("detail-kit");
                 Shot("04-victory");
@@ -338,13 +366,14 @@ namespace Ember
             {
                 yield return Use(game.Quest.departure);
                 Frame(reset:true);
-                Check(game.Living==5 && bag.Items.All(i=>i.Owned && !i.Drop) &&
+                Check(game.Living==5 && bag.Items.Count(i=>i.Owned)==9 && !bag.Ember.Owned &&
                     bag.Attack==9 && hero.MaxHP==game.rules.health+20 && bag.Weapon==weapon,
                     "refresh preserves gear without duplicate loot");
                 yield return Use(game.Quest.campExit,1);
                 Check(game.Quest.InVillage && game.Quest.Progress==Journey.Stage.Returned,
-                    "completed quest survives outpost refresh and revisit");
+                    "returned ember survives outpost refresh and revisit");
             }
+            yield return Rebuild(weapon);
             for (int i=0;i<24;i++) { Frame(); yield return null; }
             Exit(errors==0?0:1);
         }
@@ -356,6 +385,7 @@ namespace Ember
             float x=trip.vault.arrival.position.x;
             yield return Use(trip.vaultGate);
             Check(trip.InVault && game.Living==4 && game.CloseToFire && !trip.ClaimEmber(),"vault loaded without reward");
+            Snapshot(Journey.Stage.Seeking);
             if (rematch)
             {
                 yield return Use(trip.retreat,1);
@@ -433,6 +463,8 @@ namespace Ember
                 }
                 Check(sweep && fire && hero.Alive && !boss.Unit.Alive,"king sweep, eruption and defeat");
                 Check(trip.Progress==Journey.Stage.Carrying && !trip.ClaimEmber(),"exactly one ember after victory "+(round+1));
+                yield return null;
+                if (round==0) Snapshot(Journey.Stage.Carrying);
                 Shot(round==0 ? "09-ember" : "09-rematch");
                 if (rematch && round==0)
                 {
@@ -453,8 +485,111 @@ namespace Ember
             Check(trip.InVillage && trip.HasEmber && trip.Progress==Journey.Stage.Returned,"returned to village with ember");
             for (int i=0;i<15;i++) { Frame(); yield return null; }
             Shot("10-return");
+            Snapshot(Journey.Stage.Returned);
+        }
+
+        void Snapshot(Journey.Stage stage,string label=null)
+        {
+            Check(game.Save.Warning==null && game.Quest.Progress==stage && File.Exists(game.Save.PathName),"checkpoint "+stage);
+            if (!Application.isBatchMode && !measure)
+                File.Copy(game.Save.PathName,Path.Combine(Path.GetDirectoryName(game.Save.PathName),(label ?? stage.ToString())+".json"));
+        }
+
+        IEnumerator Rebuild(int weapon)
+        {
+            var trip=game.Quest;
+            var bag=game.Bag;
+            Check(!trip.Workshop.activeSelf && !bag.Ember.Owned && trip.HasEmber,"cold forge and one ember");
             yield return Use(trip.smith);
-            Check(trip.Progress==Journey.Stage.Returned && trip.HasEmber,"smith does not spend ember");
+            Check(trip.Rebuilt && trip.Workshop.activeSelf && !trip.HasEmber && !bag.Ember.Owned,"fire lit with one ember");
+            Snapshot(Journey.Stage.Repaired);
+            for (int i=0;i<15;i++) { Frame(); yield return null; }
+            Shot("11-rebuilt");
+            game.Interact();
+            yield return null;
+            Snapshot(Journey.Stage.Forged);
+            game.Interact();
+            Check(bag.Ember.Owned && !bag.WearingEmber && !bag.Ember.Drop && !trip.HasEmber,"forge once without auto equip");
+            int attack=bag.Attack;
+            game.TogglePack();
+            yield return null;
+            Shot("12-forged");
+            Check(game.Selected==Pack.EmberIndex,"forged charm selected");
+            bag.Equip(bag.Items[game.Selected]);
+            yield return null;
+            Shot("13-equipped");
+            game.TogglePack();
+            Check(bag.WearingEmber && bag.Attack==attack+Pack.EmberPower && bag.Weapon==weapon,"equipped forge bonus");
+            int hp=hero.MaxHP;
+            yield return Use(trip.departure);
+            Frame(reset:true);
+            yield return null;
+            Check(game.Living==5 && trip.Rebuilt && !trip.HasEmber && !bag.Ember.Drop,"refresh keeps repaired forge");
+            float until=game.Now+7;
+            while (hero.Alive && game.Now<until && trip.Progress!=Journey.Stage.Complete)
+            {
+                var foe=game.Foes.OrderBy(e=>(e.Unit.Position-hero.Position).sqrMagnitude).First().Unit;
+                var gap=foe.Position-hero.Position;
+                bool attackNow=gap.magnitude<(weapon==0 ? 1.97f : 4.6f);
+                Frame(attackNow ? Vector3.zero : gap.normalized,attack:attackNow,aim:foe);
+                yield return null;
+            }
+            int basic=weapon==0 ? game.rules.damage[game.Blade.Cut] : weapon==1 ? game.rules.arrow : game.rules.bolt;
+            Check(game.Foes.Any(e=>e.Unit.MaxHP-e.Unit.HP==Mathf.Min(e.Unit.MaxHP,basic+attack+Pack.EmberPower)),
+                "rematch applied forged damage "+(basic+attack+Pack.EmberPower));
+            Snapshot(Journey.Stage.Complete);
+            Check(hero.MaxHP==hp+game.rules.levelHealth &&
+                trip.Level==2 && !trip.HasEmber && game.Record.defeats>0,"single level reward and recorded defeat");
+            Shot("14-trial");
+            var record=game.Record;
+            float elapsed=record.Seconds;
+            Debug.Log("ROUTE seconds="+elapsed+" "+JsonUtility.ToJson(record));
+            game.TogglePause();
+            yield return null;
+            Shot("15-summary");
+            game.TogglePause();
+            Frame();
+            Check(record.Seconds==elapsed && game.Save.Warning==null,"time frozen on completion");
+        }
+
+        IEnumerator Resume()
+        {
+            yield return null;
+            var trip=game.Quest;
+            var bag=game.Bag;
+            if (args.Contains("-invalidSave"))
+            {
+                Check(!game.Save.Loaded && game.Save.Warning!=null && trip.Progress==Journey.Stage.Offer,"unsafe save rejected");
+                game.Save.Write();
+                Exit(0);
+                yield break;
+            }
+            Check(game.Save.Loaded && (game.Save.Warning!=null)==args.Contains("-backup"),"restored from expected file");
+            Check(trip.InVillage || game.CloseToFire,"safe checkpoint");
+            Check(trip.Workshop.activeSelf==trip.Rebuilt && bag.Ember.Owned==(trip.Progress>=Journey.Stage.Forged) &&
+                bag.Items.All(i=>!i.Owned || !i.Drop),"consistent workshop and drops");
+            Check(trip.HasEmber==(trip.Progress==Journey.Stage.Carrying || trip.Progress==Journey.Stage.Returned) &&
+                !trip.ClaimEmber(),"no duplicate grant on load");
+            Check(bag.Items.Where(i=>bag.Equipped(i)==i).Sum(i=>i.Attack)==bag.Attack &&
+                hero.MaxHP==game.rules.health+(trip.Level-1)*game.rules.levelHealth+
+                bag.Items.Where(i=>bag.Equipped(i)==i).Sum(i=>i.Health),"recomputed stats");
+            Debug.Log($"RESUME {trip.Progress} {trip.Region} weapon={bag.Weapon} attack={bag.Attack} alive={game.Living} time={game.Record.Seconds}");
+            game.Save.Write();
+            if (args.Contains("-blockedSave"))
+            {
+                Check(game.Save.Warning!=null,"write failure shown");
+                Exit(0);
+                yield break;
+            }
+            Check(game.Save.Warning==null,"save after reload");
+            if (trip.Progress==Journey.Stage.Complete)
+            {
+                Check(bag.WearingEmber && trip.Level==2 && !trip.king.Unit.Alive,"completed kit persists");
+                Frame(reset:true);
+                yield return null;
+                Check(game.Living==5 && trip.Level==2 && trip.Rebuilt && !trip.HasEmber,"post-load refresh");
+            }
+            Exit(errors==0?0:1);
         }
     }
 }

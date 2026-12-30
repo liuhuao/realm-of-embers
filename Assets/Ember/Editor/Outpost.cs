@@ -374,6 +374,8 @@ namespace Ember.Editor
             if (EditorSceneManager.GetActiveScene().path!=SceneFile) EditorSceneManager.OpenScene(SceneFile);
             var game=Object.FindAnyObjectByType<Encounter>();
             VerifyJourney(game.rules);
+            var ids=game.enemies.Concat(AssetDatabase.LoadAssetAtPath<Journey>(JourneyPath).guards).Select(e=>e.name);
+            Require(ids.Distinct().Count()==9,"unique enemy save ids");
             Require(game.enemies.Length==5 && game.enemies.Count(e=>e.GetComponent<Fighter>().elite)==1,"enemy layout");
             foreach (var u in Object.FindObjectsByType<Fighter>())
             {

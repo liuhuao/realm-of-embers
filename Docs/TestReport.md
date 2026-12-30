@@ -1,5 +1,79 @@
 # EmberRealm 测试记录
 
+## 2026-12-30 · v0.4.0 铁匠铺重建与本地存档
+
+### 验收边界
+
+从公会接取「冷炉余光」开始计时，到戴着焰心石首次打中敌人结束。自动测试由 `PlayCheck` 驱动实际交互和 `Encounter.Step`。它会主动等敌人击倒角色、重复挑战首领，也会连续冲刺和精准瞄准。下列用时均为自动路线的游戏内有效秒数，不可外推到新人完成时间。
+
+首次真人试玩尚无样本。复核时使用无进度的存档，记录是否独立找到村口、两道封印、回村路线、铁匠锻造及背包换装。结束时按 Esc 记录用时、最长环节、败退次数和最近原因，结合玩家描述记录迷路、误操作和战斗困难。首次体验目标为 15～30 分钟。用时最长的环节只提示调查方向，不能单独认定为卡点。
+
+### 工程和资源
+
+- Unity 6000.7.1f1，URP、Cinemachine、Input System、UGUI、TMP 与项目自带的 JSON 模块。没有安装 CLI 或新依赖。按项目构建技能运行 Unity 批处理入口。查阅 Unity 的 unity-cli、craft-game-floors、playable-loop、game-shell、visual-scorecard 和 [JsonUtility.FromJson](https://docs.unity3d.com/6000.7/Documentation/ScriptReference/JsonUtility.FromJson.html)、[Application.persistentDataPath](https://docs.unity3d.com/6000.7/Documentation/ScriptReference/Application-persistentDataPath.html)、[Screen.safeArea](https://docs.unity3d.com/6000.7/Documentation/ScriptReference/Screen-safeArea.html)。
+- 工作前副本为 `Logs/phase4-20261230/before.zip`。Blender 5.3.1 只在隔离目录生成 Forgework，984 个三角面。Unity 检查法线、UV、比例、向前范围、色板、无新增碰撞和旧炉位置。沿用原场景、村庄预制体和交互范围。修复件没有骨架与武器握点。
+- 首次编辑器回归在换装自检失败。焰心石改为锻造后，测试改用头部装备，误用另一顶头盔切换，实际卸下了生命装备。改为对已穿戴的苍铁盔执行三次脱穿，保留生命上限与攻击断言。清场复测通过 80 项，见 `Logs/phase4-20261230/editor2.log`。此后增加了地面物品快照及背包、暂停界面调整。
+- 构建脚本在 `Logs/embercheck-20261230-105202-9810626` 记录 `FORGE VERIFIED`、`OUTPOST VERIFIED`、`WINDOWS BUILD PASSED 110902833 bytes`。含 30、60、144 Hz 连击与闪避测试、角色挂点和敌人唯一标识检查。构建和默认绕行试玩退出码均为 0。试玩通过 55 项断言，首次试用伤害 27。
+- Windows x64 压缩包包含主程序、运行库、数据及中文说明。ZIP 校验和解压后的 196 个文件逐一比对通过。未包含编辑器备份目录、个人存档或 PlayChecks。Unity 许可客户端校验、令牌更新和 Player 的 D3D12 信息队列提示仍存在，未阻断本次运行。
+
+### 解压包与存档
+
+交付文件 `Releases/Phase4-v0.4.0/EmberRealm-v0.4.0-Windows-x64.zip` 共 43,028,448 字节。已与同目录 SHA256SUMS.txt 核对。最终编辑器绕行路线也通过 55 项，退出 0，见 `Logs/phase4-20261230/editor-final.log`。
+
+| 清场路线 | 窗口 | 通过断言 | 接取至试用 | 复战首击原始伤害 | 试用后生命上限 |
+|---|---|---:|---:|---:|---:|
+| 星辉剑 | 1280 × 720 | 81 | 89.01 秒 | 36 | 118 |
+| 逐风弓 | 960 × 720 | 82 | 90.19 秒 | 48 | 118 |
+| 潮汐杖 | 1280 × 720 | 82 | 96.90 秒 | 68 | 118 |
+
+三条路线均从解压包启动，进程和 `TRIAL EXIT` 均为 0，错误计数为 0。路径在 `Logs/phase4-20261230/final` 的 sword、bow、staff 子目录。初次击败灰烬王后，先重刷地牢并败退，再战首领验证火种不重复领取。回村后先修复，再锻造，用焰心石替换露华石，攻击加成从 9 到 16，生命上限从 120 到 108。试用时检测敌人实际失血，斥候最多扣除剩余的 55 点生命。每条路线主动触发两次败退，最近一次均为斥候近战。最长环节是哨所，约 34～38 秒，包含等待阵亡、拾取与战斗自检。
+
+使用 `Tools/Verify-Saves.ps1` 对最终法杖路线生成的独立快照进行 13 次新进程验证，日志在 `Logs/reload-20261230-105458-0506400`。全部退出 0。
+
+| 检查 | 结果 |
+|---|---|
+| Ground | 保留已击败的斥候，弓、杖及未拾取的战利品在原位恢复 |
+| Seeking / Carrying | 首胜前地牢四敌存活，首胜后守军及首领均倒下，火种从未领取变为持有 |
+| Returned / Repaired | 村庄冷炉持有一枚火种，修复后火种已消耗，工位点亮，尚未锻造 |
+| Forged / Complete | 从焰心石在背包到已穿戴，读档重算攻击与生命。试用后恢复 2 级，刷新不回退 |
+| backup / broken | 损坏主档可回退到有效备份，备份保留。两份损坏时禁写并保留文件 |
+| future / spent / duplicate | 更高格式版本、已修炉却仍持火种、重复物品均拒绝加载，不覆盖主档 |
+| blocked | 占用临时文件路径模拟写入失败，出现保存失败状态，主档原文未变 |
+
+正常快照在独立目录中读取并重新序列化，逐份对比 JSON。未在玩家实际存档目录制造故障，未模拟物理断电或并发写入。
+
+### 画面抽查
+
+初版背包与世界提示重叠。修订后，背包和暂停菜单隐藏场景标签及常驻 HUD，关闭背包时更新试用目标。两种分辨率抽查均未见文字截断。主观评分依据为各路线 PlayChecks 下的 00-village、detail-kit、11-rebuilt、12-forged、13-equipped、14-trial 和 15-summary。
+
+| 项目 | 分数 | 依据 |
+|---|---:|---|
+| 配色 | 4/5 | 青色引导与暖色炉火区分清楚 |
+| 风格 | 4/5 | 修复件沿用原炉的几何轮廓与材质 |
+| 轮廓 | 3/5 | 工位和炉口可辨，贴身战斗仍有遮挡 |
+| 光影 | 3/5 | 炉火照亮工位，最亮处火焰层次较少 |
+| 界面 | 4/5 | 窄窗口可同时比较饰品属性和替换提示 |
+| 反馈 | 4/5 | 点炉、获得装备、试用命中和升级分别有反馈 |
+
+Windows 构建排除了 Mobile 画质。切换检查记录索引 0 → 0，恢复为 0，未验证另一档画质。未验证移动端、物理键鼠手感、其他硬件或断网冷启动。
+
+### 本机性能
+
+Windows 11 家庭版中文版 26300，i7-14650HX，约 32 GiB 内存，RTX 5060 Laptop GPU，驱动 610.62，Direct3D 12。关闭其他试玩进程和编辑器后，从解压包单独运行隐藏的 1920 × 1080 窗口，参数 `-emberCheck -clearRoad -measure`，关闭测试截图，保留战斗、寻路和实际存档写入。剑路线 81 项断言通过，退出 0。记录见 `Logs/phase4-20261230/final/perf/player.log`、`memory.csv`，采样脚本见上一级 trial.ps1。
+
+| 指标 | 实测 |
+|---|---|
+| 设置 | 90 FPS 上限，垂直同步关闭 |
+| 接取后游戏帧间隔 | 7,979 帧，平均 11.222 ms，中位数 11.111 ms，P95 11.283 ms，P99 11.583 ms |
+| 长帧 | 16 帧超过 33.33 ms，最长 69.578 ms |
+| 专用显存 | Windows GPU Process Memory 的 Dedicated Usage 按进程汇总，69 次采样，平均 185.13 MiB，采样峰值 185.37 MiB |
+
+帧间隔来自 Time.unscaledDeltaTime，排除背包和暂停状态，包含帧率限制等待。没有分离 CPU 与 GPU 渲染时间，长帧原因尚未定位。显存为离散采样，可能漏掉瞬时峰值。单次隐藏窗口测试无法代表前台输入延迟、长时间运行、其他硬件或移动端。
+
+### 源文件交接
+
+工作开始时 HEAD 为 4ac68dd，期间工作区更新到 a7afce5，已含部分第四阶段源码、Forgework.blend 和 Forgework.fbx。保持现有历史及工作区设置。检查时这两个模型是普通 Git 对象，当前 .gitattributes 未指定它们的 LFS 过滤器。未迁移二进制历史，未提交或推送此次剩余改动。
+
 ## 2026-12-29 · Windows 构建与 `-emberCheck` 回归
 
 - Unity 6000.7.1f1。隔离工作副本使用项目 Skill 的 PowerShell 脚本运行 `Outpost.Package()`。`Outpost.Verify()` 和 Windows x64 构建通过，随后运行刚生成的 Player。
