@@ -3,7 +3,8 @@ param(
     [Parameter(Mandatory)][string]$Player,
     [Parameter(Mandatory)][string]$Snapshots,
     [string]$LegacySnapshots,
-    [string]$TradeSnapshots
+    [string]$TradeSnapshots,
+    [string]$ExpeditionSnapshots
 )
 
 $ErrorActionPreference = 'Stop'
@@ -19,6 +20,7 @@ function Test-AdventureReload([string]$Case, [string]$Stage, [string]$Fault, [st
     $log = Join-Path $work 'player.log'
     $legacy = $Case.StartsWith('Legacy')
     $folderIn = if ($legacy) { (Resolve-Path -LiteralPath $LegacySnapshots).Path }
+        elseif ($Case.StartsWith('Mission')) { (Resolve-Path -LiteralPath $ExpeditionSnapshots).Path }
         elseif ($Stage -eq 'Offer') { (Resolve-Path -LiteralPath $TradeSnapshots).Path }
         else { $source }
     $expected = [IO.File]::ReadAllText((Join-Path $folderIn "$Snapshot.json"))
@@ -26,6 +28,7 @@ function Test-AdventureReload([string]$Case, [string]$Stage, [string]$Fault, [st
     $content = $expected
     $flags = '-batchmode -emberCheck -resumeCheck'
     if ($Case -eq 'TradeRedeem') { $flags += ' -tradeRedeem' }
+    if ($Case -eq 'MissionRedeem') { $flags += ' -missionRedeem' }
     if ($Fault -eq 'blocked') {
         New-Item -ItemType Directory -Path "$file.tmp" | Out-Null
         $flags += ' -blockedSave'
@@ -58,6 +61,16 @@ function Test-AdventureReload([string]$Case, [string]$Stage, [string]$Fault, [st
             $content = $expected.Replace('"used": 2','"used": 1')
         } elseif ($Fault -eq 'badProgress') {
             $content = $expected.Replace('"steps": 1','"steps": 9')
+        } elseif ($Fault -eq 'earlyArrival') {
+            $content = $expected.Replace('"state": 1','"state": 2')
+        } elseif ($Fault -eq 'falseSupport') {
+            $content = $expected.Replace('"supported": false','"supported": true')
+        } elseif ($Fault -eq 'doubleEmber') {
+            $content = $expected.Replace('"ember": "guild"','"ember": "held"')
+        } elseif ($Fault -eq 'badHeat') {
+            $content = $expected.Replace('"inspection": 1','"inspection": 4')
+        } elseif ($Fault -eq 'prematureEnd') {
+            $content = $expected.Replace('"smithEnding": false','"smithEnding": true')
         } else {
             $content = '{'
             [IO.File]::WriteAllText("$file.bak",'{')
@@ -76,19 +89,33 @@ function Test-AdventureReload([string]$Case, [string]$Stage, [string]$Fault, [st
         if (!(Select-String -LiteralPath $log -Pattern "^RESUME $Stage " -Quiet)) { throw "Wrong stage: $Case" }
         # A refresh or payment writes another snapshot after the first round trip.
         $payment = $Case.StartsWith('Ready')
-        $copy = if ($payment -or $Case -eq 'TradeRedeem' -or ($Stage -eq 'Complete' -and $original.area -ne 'Village')) { "$file.bak" } else { $file }
-        if ($Case -eq 'TradeRedeem' -and (!(Select-String -LiteralPath $log -Pattern '^TRIAL OK trade payment after reload' -Quiet) -or
-            [IO.File]::ReadAllText($file) -cne [IO.File]::ReadAllText((Join-Path $folderIn 'HandedIn.json')))) {
-            throw 'Trade payout differs across restart'
+        $copy = if ($payment -or $Case -in 'TradeRedeem','MissionRedeem' -or ($Stage -eq 'Complete' -and $original.area -ne 'Village')) { "$file.bak" } else { $file }
+        if ($Case -eq 'TradeRedeem') {
+            $reference = [IO.File]::ReadAllText((Join-Path $folderIn 'HandedIn.json')) | ConvertFrom-Json
+            $paid = [IO.File]::ReadAllText($file) | ConvertFrom-Json
+            if (!(Select-String -LiteralPath $log -Pattern '^TRIAL OK trade payment after reload' -Quiet) -or
+                ($paid.trades | ConvertTo-Json -Depth 8) -cne ($reference.trades | ConvertTo-Json -Depth 8)) {
+                throw 'Trade payout differs across restart'
+            }
+        }
+        if ($Case -eq 'MissionRedeem') {
+            $paid = [IO.File]::ReadAllText($file) | ConvertFrom-Json
+            if (!(Select-String -LiteralPath $log -Pattern '^TRIAL OK support paid once after reload' -Quiet) -or
+                $paid.stage -ne 'Returned' -or $paid.ember -ne 'held' -or $paid.mission.state -ne 2 -or
+                !$paid.mission.supported -or $paid.mission.kingSlain) { throw 'Bad expedition settlement' }
         }
         if ($payment -and !(Select-String -LiteralPath $log -Pattern '^TRIAL OK payment after reload' -Quiet)) {
             throw "Missing payment after reload: $Case"
         }
         $actual = [IO.File]::ReadAllText($copy)
-        if ($original.version -lt 3) {
+        if ($original.version -lt 4) {
             $migrated = $actual | ConvertFrom-Json
-            if ($migrated.version -ne 3 -or !$migrated.trades -or $migrated.trades.active -ne 0 -or
-                $migrated.trades.adventurer.stage -ne 0 -or $migrated.trades.smith.stage -ne 0) {
+            if ($migrated.version -ne 4 -or !$migrated.mission -or $migrated.mission.state -ne 0 -or
+                $migrated.mission.kingSlain -ne ($original.ember -in 'held','spent') -or $migrated.mission.smithEnding) {
+                throw "Bad expedition migration: $Case"
+            }
+            if ($original.version -lt 3 -and (!$migrated.trades -or $migrated.trades.active -ne 0 -or
+                $migrated.trades.adventurer.stage -ne 0 -or $migrated.trades.smith.stage -ne 0)) {
                 throw "Bad career migration: $Case"
             }
             if ($legacy -and ($original.version -ne 1 -or $migrated.activeBounty -ne 'None' -or
@@ -136,4 +163,19 @@ if ($TradeSnapshots) {
     Test-AdventureReload 'TradeFocus' 'Offer' 'badFocus' 'Finished'
     Test-AdventureReload 'TradeClaim' 'Offer' 'badClaim' 'Finished'
     Test-AdventureReload 'TradeSteps' 'Offer' 'badProgress' 'FirstCut'
+}
+if ($ExpeditionSnapshots) {
+    Test-AdventureReload 'MissionAway' 'Ready' '' 'Away'
+    Test-AdventureReload 'MissionSupported' 'Ready' '' 'Supported'
+    Test-AdventureReload 'MissionRedeem' 'Ready' '' 'Supported'
+    Test-AdventureReload 'MissionHome' 'AtGuild' '' 'Home'
+    Test-AdventureReload 'MissionPickup' 'Returned' '' 'Pickup'
+    Test-AdventureReload 'MissionHeat' 'Forged' '' 'Heated'
+    Test-AdventureReload 'MissionInspected' 'Forged' '' 'Inspected'
+    Test-AdventureReload 'MissionEnd' 'Complete' '' 'SmithEnd'
+    Test-AdventureReload 'MissionEarly' 'Ready' 'earlyArrival' 'Away'
+    Test-AdventureReload 'MissionBonus' 'Ready' 'falseSupport' 'Away'
+    Test-AdventureReload 'MissionDuplicate' 'AtGuild' 'doubleEmber' 'Home'
+    Test-AdventureReload 'MissionInvalidHeat' 'Forged' 'badHeat' 'Heated'
+    Test-AdventureReload 'MissionPremature' 'Forged' 'prematureEnd' 'Inspected'
 }

@@ -9,7 +9,7 @@ using UnityEngine.Rendering.Universal;
 namespace Ember
 {
     // Opt-in test run. Inputs go through the same movement, combat and AI steps as manual play.
-    public sealed class PlayCheck : MonoBehaviour
+    public sealed partial class PlayCheck : MonoBehaviour
     {
         Encounter game;
         Fighter hero;
@@ -39,6 +39,7 @@ namespace Ember
             start=Time.realtimeSinceStartup;
             Application.logMessageReceived+=CountError;
             StartCoroutine(args.Contains("-resumeCheck") ? Resume() :
+                args.Contains("-expeditionCheck") ? ExpeditionTrial() :
                 args.Contains("-tradeCheck") ? CareerTrial() : Trial());
         }
 
@@ -55,7 +56,7 @@ namespace Ember
             if (measure && game.Quest.Progress!=Journey.Stage.Offer && !game.Browsing && !game.Paused && !game.AtBoard)
                 times.Add(Time.unscaledDeltaTime*1000);
             if (errors>0) Exit(1);
-            else if (Time.realtimeSinceStartup-start>(guildCheck ? 240 : 150))
+            else if (Time.realtimeSinceStartup-start>(guildCheck || args.Contains("-naturalReturn") ? 240 : 150))
             {
                 Debug.LogError($"TRIAL failed: timed out at {hero.Position}, hp={hero.HP}, enemies={game.Living}");
                 Exit(1);
@@ -175,6 +176,7 @@ namespace Ember
             Check(trip.InVillage,"departure needs smith");
             yield return Use(trip.smith);
             Check(trip.Progress==Journey.Stage.Ready,"smith briefing");
+            if (heroFirst || guildFirst) yield return Dispatch(heroFirst);
             Shot("00-smith");
             yield return Use(trip.departure);
             Check(trip.Region==Journey.Area.Woods && trip.Progress==Journey.Stage.Seeking,"departed from village");
@@ -586,6 +588,13 @@ namespace Ember
                     {
                         if (boss.Sweeping && !sweep)
                         {
+                            if (guildFirst && round==0)
+                            {
+                                Check(trip.Mission.Away && !trip.Mission.kingSlain,"expedition pending at boss");
+                                trip.TickClock((trip.Mission.DueMs-trip.Mission.elapsedMs+1)/1000f);
+                                Check(trip.Progress==Journey.Stage.AtGuild && !trip.HasEmber &&
+                                    boss.Unit.Alive && boss.Engaged && game.Coins==54,"guild reserves ember during combat");
+                            }
                             Check(boss.InStrike(hero.Position) && !boss.InStrike(boss.Unit.Position-boss.Unit.Forward),
                                 "sweep leaves back safe");
                             sweep=true;
@@ -611,9 +620,17 @@ namespace Ember
                     yield return null;
                 }
                 Check(sweep && fire && hero.Alive && !boss.Unit.Alive,"king sweep, eruption and defeat");
-                Check(trip.Progress==Journey.Stage.Carrying && !trip.ClaimEmber(),"exactly one ember after victory "+(round+1));
+                Check(trip.Progress==(guildFirst ? Journey.Stage.AtGuild : Journey.Stage.Carrying) &&
+                    trip.Mission.kingSlain && !trip.ClaimEmber(),"exactly one ember after victory "+(round+1));
                 yield return null;
-                if (round==0) Snapshot(Journey.Stage.Carrying);
+                if (guildFirst)
+                {
+                    Check(!trip.HasEmber && game.Coins==54,"personal victory leaves guild custody intact");
+                    Snapshot(Journey.Stage.AtGuild,"Reserved");
+                }
+                else if (round==0) Snapshot(Journey.Stage.Carrying);
+                if (heroFirst) Check(trip.Mission.state==Expedition.State.HeroFirst &&
+                    game.Coins==96 && trip.Mission.Earned==36,"personal victory pays outstanding support");
                 Shot(round==0 ? "09-ember" : "09-rematch");
                 if (rematch && round==0)
                 {
@@ -631,6 +648,13 @@ namespace Ember
                 }
             }
             yield return Use(trip.homeGate);
+            if (guildFirst)
+            {
+                yield return Use(trip.envoy);
+                game.CommissionInput(confirm:true);
+                yield return null;
+                Check(!game.AtCommission && game.Coins==54,"collect reserved ember without second pay");
+            }
             Check(trip.InVillage && trip.HasEmber && trip.Progress==Journey.Stage.Returned,"returned to village with ember");
             for (int i=0;i<15;i++) { Frame(); yield return null; }
             Shot("10-return");
@@ -658,6 +682,12 @@ namespace Ember
             yield return null;
             Snapshot(Journey.Stage.Forged);
             game.Interact();
+            if (trip.CanInspect)
+            {
+                game.TogglePack();
+                Check(game.AtCommission && !game.Browsing,"inspection blocks inventory until closed");
+                game.CommissionInput(cancel:true);
+            }
             Check(bag.Ember.Owned && !bag.WearingEmber && !bag.Ember.Drop && !trip.HasEmber,"forge once without auto equip");
             int attack=bag.Attack;
             game.TogglePack();
@@ -884,6 +914,29 @@ namespace Ember
                 yield break;
             }
             Check(game.Save.Warning==null,"save after reload");
+            if (args.Contains("-missionRedeem"))
+            {
+                yield return RedeemExpedition();
+                Exit(0);
+                yield break;
+            }
+            if (args.Contains("-missionRest"))
+            {
+                int remaining=game.Living;
+                Check(trip.Region==Journey.Area.Woods && remaining>0 && remaining<game.enemies.Length &&
+                    trip.Mission.Away,"partial clear before rest");
+                game.Interact();
+                game.Interact();
+                yield return Use(trip.campExit,1);
+                yield return Use(trip.envoy);
+                game.CommissionInput(rest:true);
+                game.CommissionInput(cancel:true);
+                yield return Use(trip.departure);
+                Check(game.Living==remaining && trip.Progress==Journey.Stage.AtGuild &&
+                    game.Save.Warning==null && !trip.HasEmber,"rest preserves defeated enemies and reserved ember");
+                Exit(0);
+                yield break;
+            }
             if (args.Contains("-tradeRedeem"))
             {
                 var book=game.Trades;
@@ -898,7 +951,8 @@ namespace Ember
             }
             if (trip.Progress==Journey.Stage.Complete)
             {
-                Check(bag.WearingEmber && trip.Level==2 && !trip.king.Unit.Alive,"completed kit persists");
+                Check(trip.Level==2 && (trip.Mission.smithEnding ? game.Trades.smith.Learned :
+                    bag.WearingEmber && trip.Mission.kingSlain),"completed kit persists");
                 Frame(reset:true);
                 yield return null;
                 Check((trip.InVillage || game.Living==game.Foes.Length) && trip.Level==2 && trip.Rebuilt && !trip.HasEmber,"post-load refresh");

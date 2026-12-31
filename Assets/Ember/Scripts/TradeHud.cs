@@ -72,7 +72,8 @@ namespace Ember
             tradeDirty=false;
             var book=game.Trades;
             var job=game.Page;
-            purse.text=$"专精  ·  {book.Focus}        铜币  {book.Coins}";
+            var mission=game.Quest.Mission;
+            purse.text=$"{mission.Clock}      专精  ·  {book.Focus}      铜币  {game.Coins}";
             for (int i=0;i<2;i++)
             {
                 var career=i==0 ? book.adventurer : book.smith;
@@ -138,6 +139,9 @@ namespace Ember
             focusLine.text=job.Specialty+"   /   "+(!job.Learned ? "待解锁" : book.active==job.trade ? "已启用" : "X 启用");
             focusEffect.text=smith ? "完工时节省皮带   ·   折价 6 铜币" : "交付时护运   ·   加收 4 铜币";
             tradeNote.text=game.TradeMessage!="" ? game.TradeMessage :
+                smith && mission.Away && !mission.supported ? $"交付一单修甲支援远征   ·   提前 1 小时   ·   归队多得 {Expedition.Bonus} 铜币" :
+                smith && game.Quest.CanDispatch && !mission.Away ? job.paid>0 ?
+                    "远征护甲已备好   ·   找公会使者按 F 派遣" : "交付一单修甲后可找公会使者派遣远征" :
                 job.Learned ? "每笔订单限一种专精   ·   切换保留熟练度" : "自由兼修   ·   拜师不影响主线进度";
         }
     }

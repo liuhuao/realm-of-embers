@@ -42,7 +42,7 @@ namespace Ember
 
         internal void OpenTrades()
         {
-            if (Paused || Browsing || AtBoard || AtTrades || !player.Alive) return;
+            if (Paused || Browsing || AtBoard || AtTrades || AtCommission || !player.Alive) return;
             if (Blade.Action!=BladeState.Phase.Free)
             {
                 hud.Notice("动作结束后可查看职业");
@@ -98,7 +98,15 @@ namespace Ember
                 }
             }
             if (!confirm) return;
+            bool delivery=job.stage==Stage.Delivery && job.Smith;
             TradeMessage=Trades.Visit(job,CutLength);
+            var mission=Quest.Mission;
+            if (delivery && mission.Away && !mission.supported)
+            {
+                mission.supported=true;
+                Quest.CheckArrival();
+                TradeMessage+=$"   /   已支援，归队加奖 {Expedition.Bonus} 铜币";
+            }
             Changed();
             CutLength=1;
             if (!job.Smith && job.Practicing)

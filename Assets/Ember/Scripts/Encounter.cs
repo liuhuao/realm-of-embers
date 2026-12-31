@@ -26,6 +26,10 @@ namespace Ember
         public Pack Bag { get; private set; }
         public bool Browsing { get; private set; }
         public bool AtBoard { get; private set; }
+        internal bool AtCommission { get; private set; }
+        internal int Heat { get; private set; }
+        internal bool WrongHeat { get; private set; }
+        internal int Coins => Trades.Coins+Quest.Mission.Earned;
         public int Selected { get; private set; }
         public TrialRecord Record { get; internal set; } = new();
         internal AdventureSave Save { get; private set; }
@@ -95,11 +99,13 @@ namespace Ember
             if (key == null || mouse == null) return;
             int step = key.downArrowKey.wasPressedThisFrame || key.sKey.wasPressedThisFrame ? 1 :
                 key.upArrowKey.wasPressedThisFrame || key.wKey.wasPressedThisFrame ? -1 : 0;
-            if (AtTrades)
+            if (AtTrades || AtCommission)
             {
                 int cut=key.rightArrowKey.wasPressedThisFrame || key.dKey.wasPressedThisFrame ? 1 :
                     key.leftArrowKey.wasPressedThisFrame || key.aKey.wasPressedThisFrame ? -1 : 0;
-                TradeInput(step,cut,key.xKey.wasPressedThisFrame,key.enterKey.wasPressedThisFrame,
+                if (AtCommission) CommissionInput(cut,key.enterKey.wasPressedThisFrame,
+                    key.rKey.wasPressedThisFrame,key.escapeKey.wasPressedThisFrame);
+                else TradeInput(step,cut,key.xKey.wasPressedThisFrame,key.enterKey.wasPressedThisFrame,
                     key.vKey.wasPressedThisFrame || key.escapeKey.wasPressedThisFrame);
                 return;
             }
@@ -135,7 +141,7 @@ namespace Ember
             }
             if (!Application.isFocused && !Application.isBatchMode) return;
             if (key.fKey.wasPressedThisFrame) Interact();
-            if (AtBoard) return;
+            if (AtBoard || AtCommission) return;
             int skill = mouse.rightButton.wasPressedThisFrame ? 1 : key.cKey.wasPressedThisFrame ? 2 : 0;
             float turn = (key.eKey.isPressed ? 1 : 0) - (key.qKey.isPressed ? 1 : 0);
             cameraRig.Orbit(mouse.middleButton.isPressed ? mouse.delta.ReadValue().x*.23f : turn*108*Time.deltaTime,
@@ -155,7 +161,7 @@ namespace Ember
 
         public void Interact()
         {
-            if (!player.Alive || Paused || Browsing || AtBoard || AtTrades) return;
+            if (!player.Alive || Paused || Browsing || AtBoard || AtTrades || AtCommission) return;
             if (Bag.Nearby!=null)
             {
                 Bag.Collect();
@@ -171,6 +177,46 @@ namespace Ember
                 Quest.Interact(this,spot);
                 if (stage!=Quest.Progress || area!=Quest.Region) Changed();
             }
+        }
+
+        internal void OpenCommission()
+        {
+            AtCommission=true;
+            Heat=1;
+            WrongHeat=false;
+            Time.timeScale=0;
+        }
+
+        internal void CloseCommission()
+        {
+            AtCommission=false;
+            Time.timeScale=1;
+        }
+
+        internal void CommissionInput(int adjust=0,bool confirm=false,bool rest=false,bool cancel=false)
+        {
+            if (!AtCommission) return;
+            if (cancel) { CloseCommission(); return; }
+            var mission=Quest.Mission;
+            if (rest)
+            {
+                Quest.RestUntilReturn();
+                return;
+            }
+            if (Quest.CanInspect && mission.inspection<3)
+            {
+                if (adjust!=0)
+                {
+                    Heat=1+(Heat-1+adjust+3)%3;
+                    WrongHeat=false;
+                }
+                if (!confirm) return;
+                WrongHeat=Heat!=mission.Heat;
+                if (WrongHeat) return;
+                mission.inspection++;
+                Changed();
+            }
+            else if (confirm) Quest.Commission();
         }
 
         internal void OpenBoard()
@@ -202,6 +248,7 @@ namespace Ember
 
         public void TogglePack()
         {
+            if (AtCommission) return;
             if (!Browsing && Blade.Action!=BladeState.Phase.Free)
             {
                 hud.Notice("动作结束后可打开背包");
@@ -215,9 +262,10 @@ namespace Ember
 
         public void Step(Vector3 motion, Vector3 aim, bool sprint, bool strike, bool dodge, bool reset, float dt, int skill=0)
         {
-            if (Paused || Browsing || AtBoard || AtTrades) return;
+            if (Paused || Browsing || AtBoard || AtTrades || AtCommission) return;
             Now += dt;
             Record.Tick(Quest,dt);
+            Quest.TickClock(dt);
             if (skill!=0 && (Remaining(skill)>0 || Blade.Action!=BladeState.Phase.Free)) skill=0;
             windupGap -= dt;
             protection -= dt;

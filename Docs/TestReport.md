@@ -1,5 +1,55 @@
 # EmberRealm 测试记录
 
+## 2026-12-31 · v0.7.0 远征启程
+
+按[已确认的路线图](https://chatgpt.com/space/page_330181b648f881919476ade96d53a213)验证铁匠零战斗结章、经营时间、额外支援与取火先后顺序。开始时工作区含未提交的第六阶段，期间已有提交 `88e188f` 纳入该阶段。以下相对记录位于 `Logs/phase7-20261231/`。测试使用隔离的 PlayChecks 目录。
+
+### 构建及交付
+
+- Unity 6000.7.1f1。初查 `verify.log` 通过。最终 `editor-final.log` 通过 Outpost.Verify 和铁匠路线 40 项，退出码 0。项目构建脚本日志在 `Logs/embercheck-20261231-115935-8170967/`，包含 FORGE VERIFIED、OUTPOST VERIFIED 和 WINDOWS BUILD PASSED 111001545 bytes，默认绕行 55 项通过，编辑器和 Player 退出码均为 0。
+- `Releases/Phase7-v0.7.0/EmberRealm-v0.7.0-Windows-x64.zip` 共 42,834,861 字节，CRC 校验通过。解压到 `unpacked/`，含试玩说明的 196 个文件与打包源逐个比较一致。SHA-256 与同目录 SHA256SUMS.txt 一致，见 `integrity.txt`。未打包测试存档和构建备份。
+
+### Windows 解压包试玩
+
+使用 `-emberCheck` 加下列参数。共 9 条自动路线，680 项断言通过。每条均退出 0，日志以 `TRIAL EXIT 0 errors=0` 报告结果，未发现异常、着色器错误、缺字或存档错误。各目录有 player.log、result.txt 和 PlayChecks 截图。
+
+| 目录 | 窗口 | 参数 | 通过断言 |
+|---|---|---|---:|
+| wide | 1920 × 1080 | `-expeditionCheck` | 40 |
+| narrow | 960 × 540 | `-expeditionCheck -noSupport` | 31 |
+| natural | 960 × 600 | `-expeditionCheck -noSupport -naturalReturn` | 32 |
+| hero | 960 × 600 | `-heroFirst` | 71 |
+| npc | 960 × 540 | `-guildFirst` | 70 |
+| trade | 960 × 600 | `-tradeCheck` | 38 |
+| sword | 1280 × 720 | `-guildCheck` | 132 |
+| bow | 960 × 540 | `-guildCheck -bow` | 133 |
+| staff | 960 × 540 | `-guildCheck -staff` | 133 |
+
+- 三条铁匠路线均从新档留村完成，未学冒险者，全程无攻击、无击杀。修甲后派遣，领火点炉，焰心石留在背包。错档保留工序，关闭再打开仍可续做，验收交货后升到 2 级。悬赏没有自动计数，下一份修甲订单可继续交付。
+- 无支援收入 24 铜币，补给 3 箱。有支援时提前 1 小时、少用 1 箱，收入 36 铜币。第三单不再缩短时间或加奖。自然归队路线未跳时，历经三段路程，归队快照与出发相差 180,010 毫秒。休息不增加实玩时长，背包、暂停、手册和远征面板停表。
+- 玩家先取火种时已完成的支援照付。另一路线在灰烬王横扫预警中用测试时钟推进至归队，公会持有火种，首领仍存活。随后亲手击败首领记个人首胜，回村领火不再发钱。两种先后顺序均可改走实战试用结章。剑、弓、杖还各自独立完成了主线与两份悬赏。
+
+### 跨进程存档
+
+以下用例均从解压包启动，合计 104 次进程通过。脚本核对旧字段、正常快照往返、备份恢复、损坏保护、派遣倒计时、支援重启后一次性结算、待领火种、热锻和交货状态。
+
+| 记录 | 输入 | 结果 |
+|---|---|---:|
+| legacy-reload.txt，Logs/reload-20261231-120116-3372728 | v1 主线，v2 公会，v3 双职业，v4 有支援铁匠 | 51 / 51 |
+| v3-reload.txt，Logs/reload-20261231-120248-7597224 | v3 主线及双悬赏 | 25 / 25 |
+| current-reload.txt，Logs/reload-20261231-120236-1683693 | v4 玩家先胜和双职业 | 24 / 24 |
+| rest-check、Reserved、Expired、LostSupport | 四次额外重启检查 | 4 / 4 |
+
+额外检查将 hero 的 Ground.json 作为独立 Resume 存档，加 `-missionRest` 从已部分清场的哨所回村休息，重返哨所时击杀保留，公会仍持有火种。npc 的 Reserved.json 在公会保管和个人首胜同时成立时逐字节往返一致。人为设置已到期仍在途、出发时间晚于当前时间时，均拒绝读入并保留原文件。
+
+### 发现与修正
+
+1. 首轮混合路线在热锻界面中直接调用背包动作，两条自动试玩均超时，见 hero-preview 与 npc-preview。修正测试操作顺序，并在背包入口拦截该面板下的调用。编辑器复测见 editor-npc.log，最终解压包复测见 hero 和 npc。
+2. 首次跨进程读回归队快照时，浮点分钟的末位变化，见 preview-reload.txt 和 Logs/reload-20261231-115629-7577971/MissionHome。改用整数毫秒后保留逐字节校验，归队、领取与结章快照通过。
+3. 界面沿用 uGUI、TMP 和 Input System。首轮查看 preview/PlayChecks，支援后路段标记过早跳至地牢。改为按调整后总时长等分路段，复看 wide/PlayChecks/dispatch-rest.png，起步仍显示哨所。另区分已走过的路段并加亮标题标记，检查 narrow 的筹备、战报、错档和交货，natural 的归队提醒及两张 09-ember.png 的火种归属，所查画面未见文字遮挡。未新增动画、依赖或场景资源。
+
+参考 Unity 本机指南 using-unity、unity-cli、create-ui、ugui-skill、unity-cli-commands、ui-visual-design，以及 uGUI 包的 Canvas、Designing UI for Multiple Resolutions、Canvas Scaler、Basic Layout、Rect Transform 与 TextMesh Pro。未安装 CLI 或连接实时控制台，使用项目指定编辑器的批处理入口。多进程结果不作性能基准。未做真人键鼠首玩、收益与等待时长平衡或其他硬件验证。[首玩观察表](FirstPlay.md)已增加铁匠路线。
+
 ## 2026-12-31 · v0.6.0 百业初兴
 
 本阶段验证新档在零铜币、未接主线的情况下能否拜两位导师、独立接单、切换专精、领取报酬并继续主线。基于 `a00b691`，以下相对日志路径以 `Logs/phase6-20261230-215538/` 为准。自动试玩仅使用独立的 PlayChecks 存档目录。

@@ -43,7 +43,9 @@ namespace Ember
                 case Journey.Stage.Smith:
                 case Journey.Stage.Ready: village+=dt; break;
                 case Journey.Stage.Seeking:
-                    if (!trip.InVault) woods+=dt;
+                case Journey.Stage.AtGuild:
+                    if (trip.InVillage) village+=dt;
+                    else if (!trip.InVault) woods+=dt;
                     else if (trip.king.Engaged) king+=dt;
                     else vault+=dt;
                     break;
@@ -80,6 +82,7 @@ namespace Ember
             public Loot[] loot;
             public TrialRecord record;
             public TradeBook trades;
+            public Expedition mission;
         }
 
         readonly Encounter game;
@@ -98,14 +101,14 @@ namespace Ember
         }
 
         static string EmberState(Journey.Stage stage) => stage>=Journey.Stage.Repaired ? "spent" :
-            stage>=Journey.Stage.Carrying ? "held" : "unclaimed";
+            stage>=Journey.Stage.Carrying ? "held" : stage==Journey.Stage.AtGuild ? "guild" : "unclaimed";
 
         Data Capture()
         {
             var trip=game.Quest;
             var bag=game.Bag;
             return new Data {
-                version=3, trades=game.Trades, area=trip.Region.ToString(), stage=trip.Progress.ToString(),
+                version=4, trades=game.Trades, mission=trip.Mission, area=trip.Region.ToString(), stage=trip.Progress.ToString(),
                 activeBounty=trip.Guild.Current, marked=trip.Guild.Marks, delivered=trip.Guild.Delivered,
                 ember=EmberState(trip.Progress), forge=trip.Rebuilt ? "lit" : "cold", level=trip.Level,
                 owned=bag.Items.Where(i=>i.Owned).Select(i=>i.Model).ToArray(),
@@ -118,19 +121,19 @@ namespace Ember
 
         bool Valid(Data data)
         {
-            if (data==null || data.version!=3 || data.trades==null || !data.trades.Valid ||
+            if (data==null || data.version!=4 || data.trades==null || !data.trades.Valid || data.mission==null ||
                 data.record==null || !data.record.Valid ||
                 data.owned==null || data.equipped==null || data.defeated==null || data.loot==null ||
                 !Enum.TryParse(data.stage,out Journey.Stage stage) || stage.ToString()!=data.stage || !Enum.IsDefined(typeof(Journey.Stage),stage) ||
                 !Enum.TryParse(data.area,out Journey.Area area) || area.ToString()!=data.area || !Enum.IsDefined(typeof(Journey.Area),area))
                 return false;
-            if (!game.Quest.Guild.Valid(stage==Journey.Stage.Complete,data.activeBounty,data.marked,data.delivered) ||
+            if (!data.mission.Valid(stage,data.trades,data.defeated.Contains(game.Quest.king.name)) ||
+                !game.Quest.Guild.Valid(stage==Journey.Stage.Complete,data.activeBounty,data.marked,data.delivered) ||
                 data.ember!=EmberState(stage) || data.forge!=(stage>=Journey.Stage.Repaired ? "lit" : "cold") ||
                 data.level!=(stage==Journey.Stage.Complete ? 2 : 1) ||
                 data.owned.Contains(game.Bag.Ember.Model)!=(stage>=Journey.Stage.Forged) ||
                 stage<Journey.Stage.Seeking && (area!=Journey.Area.Village || data.defeated.Length!=0) ||
-                stage==Journey.Stage.Carrying && area==Journey.Area.Village ||
-                stage<Journey.Stage.Carrying && data.defeated.Contains(game.Quest.king.name)) return false;
+                stage==Journey.Stage.Carrying && area==Journey.Area.Village) return false;
 
             var items=game.Bag.Items;
             var worn=items.Where(i=>data.equipped.Contains(i.Model)).ToArray();
@@ -154,7 +157,7 @@ namespace Ember
             Data data;
             try { data=JsonUtility.FromJson<Data>(json); }
             catch (ArgumentException) { return null; }
-            if (data!=null && data.version>3) throw new InvalidDataException("Newer save version");
+            if (data!=null && data.version>4) throw new InvalidDataException("Newer save version");
             if (data!=null && data.version==1)
             {
                 data.version=2;
@@ -166,6 +169,11 @@ namespace Ember
             {
                 data.version=3;
                 data.trades=new TradeBook();
+            }
+            if (data!=null && data.version==3)
+            {
+                data.version=4;
+                data.mission=new Expedition { kingSlain=data.ember=="held" || data.ember=="spent" };
             }
             return Valid(data) ? data : null;
         }
@@ -197,6 +205,7 @@ namespace Ember
             game.Quest.Guild.Restore(data.activeBounty,data.marked,data.delivered);
             game.Record=data.record;
             game.Trades=data.trades;
+            game.Quest.Mission=data.mission;
             var bag=game.Bag;
             foreach (var item in bag.Items) item.Owned=data.owned.Contains(item.Model);
             foreach (var item in bag.Items.Where(i=>data.equipped.Contains(i.Model))) bag.Equip(item);

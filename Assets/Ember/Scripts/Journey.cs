@@ -5,7 +5,7 @@ namespace Ember
     public sealed class Journey : MonoBehaviour
     {
         public enum Area { Village, Woods, Vault }
-        public enum Stage { Offer, Smith, Ready, Seeking, Carrying, Returned, Repaired, Forged, Complete }
+        public enum Stage { Offer, Smith, Ready, Seeking, AtGuild, Carrying, Returned, Repaired, Forged, Complete }
         public Transform villageSpawn, envoy, smith, departure, campExit, vaultGate, retreat, homeGate;
         public Field vault;
         public Raider[] guards;
@@ -19,9 +19,15 @@ namespace Ember
         public bool InVault => Region==Area.Vault;
         public GameObject Workshop { get; private set; }
         public Guild Guild { get; private set; }
+        internal Expedition Mission { get; set; } = new();
+        Encounter owner;
+        double fractionalMs;
+        internal bool CanInspect => Progress==Stage.Forged && owner.Trades.smith.Learned;
+        internal bool CanDispatch => Progress==Stage.Ready || Progress==Stage.Seeking;
 
         internal void Bind(Encounter game)
         {
+            owner=game;
             Guild=new Guild(game);
             var forge=transform.Find("Hearthvale/ColdForge");
             Workshop=Instantiate(Resources.Load<GameObject>("Forgework"),forge,false);
@@ -44,16 +50,68 @@ namespace Ember
 
         public bool ClaimEmber()
         {
-            if (!InVault || Progress!=Stage.Seeking || king.Unit.Alive) return false;
+            if (!InVault || king.Unit.Alive) return false;
+            Mission.kingSlain=true;
+            if (Progress!=Stage.Seeking) return false;
+            if (Mission.Away) Mission.state=Expedition.State.HeroFirst;
             Progress=Stage.Carrying;
             return true;
+        }
+
+        internal void TickClock(float dt)
+        {
+            fractionalMs+=dt*1000d;
+            long elapsed=(long)fractionalMs;
+            fractionalMs-=elapsed;
+            Mission.elapsedMs+=elapsed;
+            CheckArrival();
+        }
+
+        internal void RestUntilReturn()
+        {
+            if (!Mission.Away) return;
+            Mission.elapsedMs=Mission.DueMs;
+            CheckArrival();
+        }
+
+        internal void CheckArrival()
+        {
+            if (!Mission.Away || Mission.elapsedMs<Mission.DueMs) return;
+            Mission.state=Expedition.State.GuildFirst;
+            Progress=Stage.AtGuild;
+            owner.Changed();
+            owner.hud.Notice($"远征归队   /   铜币 +{Mission.Pay}   ·   找公会使者取火种",5);
+        }
+
+        internal void Commission()
+        {
+            if (CanDispatch && Mission.state==Expedition.State.Idle && owner.Trades.smith.paid>0)
+            {
+                Mission.departedMs=Mission.elapsedMs;
+                Mission.state=Expedition.State.Away;
+            }
+            else if (Progress==Stage.AtGuild)
+            {
+                Progress=Stage.Returned;
+                owner.CloseCommission();
+                owner.hud.Notice("已领取火种   /   找铁匠修复冷炉",5);
+            }
+            else if (CanInspect && Mission.inspection==3)
+            {
+                owner.CloseCommission();
+                Finish(true);
+            }
+            else return;
+            owner.Changed();
         }
 
         public string Objective(bool sentinelAlive,Pack bag)
         {
             if (Progress==Stage.Complete) return Guild.Objective(this,sentinelAlive);
+            if (Progress==Stage.AtGuild) return InVillage ? "找公会使者领取火种" : "远征队已归，回村找公会使者";
             if (Progress==Stage.Forged)
             {
+                if (InVillage && CanInspect) return "铁匠处热锻验收或出村试用";
                 if (!bag.WearingEmber) return "打开背包 B，装备焰心石";
                 if (InVillage) return "前往哨所，试用焰心石";
                 return "篝火旁 R 刷新，命中敌人";
@@ -61,13 +119,16 @@ namespace Ember
             if (!InVillage && (Progress==Stage.Repaired || Progress==Stage.Returned))
                 return InVault ? "从南门退回哨所，再回村" : "从篝火南门回村找铁匠";
             if (InVillage)
+            {
+                if (Mission.Away) return $"远征 · {Mission.Location}   还需 {Mission.Remaining} 分";
                 return Progress switch {
                     Stage.Offer => "找公会使者接取委托",
                     Stage.Smith => "向铁匠打听熄火的原因",
                     Stage.Returned => "交给铁匠一枚火种，修复冷炉",
                     Stage.Repaired => "请铁匠锻造焰心石",
-                    _ => "从村口出发，前往林间哨所"
+                    _ => owner.Trades.smith.paid>0 ? "找使者派遣远征或北门出发" : "北门亲征或修甲支援远征"
                 };
+            }
             if (InVault)
                 return !king.Unit.Alive ? "从王座后的符文门回村" :
                     HasEmber ? "已持有火种  ·  可再战灰烬王" : "穿过地牢，击败灰烬王";
@@ -87,10 +148,13 @@ namespace Ember
         public string Prompt(Transform spot, bool sentinelAlive)
         {
             if (spot==envoy) return Progress==Stage.Offer ? "接取委托「冷炉余光」" :
+                Progress==Stage.AtGuild ? "查看归队战报" :
+                CanDispatch ? Mission.Away ? "查看远征 / 休息" : "筹备公会远征" :
                 Progress==Stage.Complete ? "查看公会悬赏" : "与公会使者交谈";
             if (spot==smith) return Progress switch {
                 Stage.Returned => "修复铁匠铺   ·   消耗火种 × 1",
                 Stage.Repaired => "锻造焰心石   ·   攻击 +"+Pack.EmberPower,
+                Stage.Forged when CanInspect => "热锻检验与交货",
                 _ => "与铁匠交谈"
             };
             if (spot==departure) return Progress==Stage.Offer || Progress==Stage.Smith ? "查看出发条件" : "前往林间哨所";
@@ -105,6 +169,11 @@ namespace Ember
             var hud=game.hud;
             if (spot==envoy)
             {
+                if (CanDispatch || Progress==Stage.AtGuild)
+                {
+                    game.OpenCommission();
+                    return;
+                }
                 if (Progress==Stage.Complete)
                 {
                     game.OpenBoard();
@@ -128,17 +197,21 @@ namespace Ember
                     case Stage.Repaired:
                         game.Bag.Ember.Owned=true;
                         Progress=Stage.Forged;
-                        hud.Notice("锻造完成   /   按 B 打开背包，Enter 装备焰心石",5);
+                        hud.Notice(CanInspect ? "焰心石已入包   /   F 热锻验收或装备后出村试用" :
+                            "锻造完成   /   按 B 打开背包，Enter 装备焰心石",5);
                         break;
                     case Stage.Forged:
-                        hud.Notice(Objective(game.Elite.Alive,game.Bag));
+                        if (CanInspect) game.OpenCommission();
+                        else hud.Notice(Objective(game.Elite.Alive,game.Bag));
                         break;
                     case Stage.Complete:
                         hud.Notice("铁匠   炉火不熄，随时欢迎你回来。");
                         break;
                     default:
                         if (Progress==Stage.Smith) Progress=Stage.Ready;
-                        hud.Notice("铁匠   灰烬王夺走了火种。地牢就在哨所祭坛后。",5);
+                        hud.Notice(Progress==Stage.AtGuild ? "铁匠   先找公会使者取回火种。" :
+                            Mission.Away ? "铁匠   远征途中可以按 V 继续修甲。" :
+                            "铁匠   去北门亲征，或按 V 修甲后找使者派队。",5);
                         break;
                 }
                 return;
@@ -180,13 +253,19 @@ namespace Ember
             }
         }
 
-        internal void TryFinish(Encounter game)
+        internal void TryFinish()
         {
-            if (Progress!=Stage.Forged || !game.Bag.WearingEmber) return;
+            if (Progress==Stage.Forged && owner.Bag.WearingEmber) Finish(false);
+        }
+
+        void Finish(bool smith)
+        {
+            Mission.smithEnding=smith;
+            Mission.inspection=0;
             Progress=Stage.Complete;
-            game.Bag.Recalculate();
-            game.hud.Notice($"升至 2 级，生命 +{game.rules.levelHealth}   /   公会悬赏已开放",5);
-            game.Changed();
+            owner.Bag.Recalculate();
+            owner.hud.Notice((smith ? "热锻交货   /   " : "")+$"升至 2 级，生命 +{owner.rules.levelHealth}   ·   开放悬赏",5);
+            owner.Changed();
         }
     }
 }

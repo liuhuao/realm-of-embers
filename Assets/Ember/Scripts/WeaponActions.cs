@@ -15,7 +15,7 @@ namespace Ember
         void Hit(Raider e,int power)
         {
             int damage=e.Wound(power+Bag.Attack,player.Position);
-            Quest.TryFinish(this);
+            Quest.TryFinish();
             hud.Damage(e.Unit,damage,Quest.Guild.Wanted(e));
             cameraRig.Impact(Blade.Cut==2 ? .107f : .054f);
             if (e.Unit.Alive) return;
@@ -23,8 +23,17 @@ namespace Ember
             if (Quest.InVault)
             {
                 if (!e.Unit.elite) player.Heal(rules.killHeal);
-                else hud.Notice(Quest.ClaimEmber() ? "灰烬王已倒下   /   获得任务火种" :
-                    Quest.Rebuilt ? "灰烬王已倒下   /   村庄炉火长明" : "灰烬王已倒下   /   火种仍在身上",5);
+                else
+                {
+                    var mission=Quest.Mission;
+                    bool first=!mission.kingSlain;
+                    bool claimed=Quest.ClaimEmber();
+                    string result=claimed ? mission.state==Expedition.State.HeroFirst ?
+                        $"取得火种   ·   远征报酬 +{mission.Pay}" : "获得任务火种" :
+                        Quest.Progress==Journey.Stage.AtGuild ? "火种由公会保管" :
+                        Quest.Rebuilt ? "村庄炉火长明" : "火种仍在身上";
+                    hud.Notice((first ? "灰烬王首胜" : "灰烬王已倒下")+"   /   "+result,5);
+                }
             }
             else
             {

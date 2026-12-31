@@ -167,9 +167,9 @@ namespace Ember
             defeat=Label(root,mid,0,0,570,100,"余烬未熄   /   返回篝火",31,ivory);
             defeat.outlineWidth=.28f;
             defeat.outlineColor=ink;
-            var pause = Box(canvas.transform,mid,0,0,500,296,ink);
-            Box(pause.transform,mid,0,146,500,4,amber);
-            menu=Label(pause.transform,mid,0,0,478,274,"",18,ivory);
+            var pause = Box(canvas.transform,mid,0,0,510,372,ink);
+            Box(pause.transform,mid,0,184,510,4,amber);
+            menu=Label(pause.transform,mid,0,0,490,350,"",18,ivory);
             packPanel=Box(canvas.transform,mid,0,0,802,540,Hex("0b212b",.99f));
             var panel=packPanel.transform;
             Box(panel,mid,0,268,802,4,amber);
@@ -184,6 +184,7 @@ namespace Ember
             packPanel.gameObject.SetActive(false);
             BuildBoard(canvas.transform,mid);
             BuildTrades(canvas.transform,mid);
+            BuildCommission(canvas.transform,mid);
             warning=Label(canvas.transform,new Vector2(.5f,1),0,-82,460,32,"",17,amber);
             warning.outlineColor=ink;
             warning.outlineWidth=.32f;
@@ -311,6 +312,11 @@ namespace Ember
             quest.text=trip.Objective(game.Elite.Alive,game.Bag);
             region.text=trip.InVillage ? "栖火村   ·   F 主线    V 百业手册" : trip.InVault ?
                 "沉炉地牢   ·   击杀守军恢复生命" : "林间哨所   ·   右侧林缘可绕行";
+            var mission=trip.Mission;
+            if (mission.Away)
+                region.text=trip.InVillage ? mission.supported ? "支援已送达   ·   可找使者休息" : "可继续修甲支援或找使者休息" :
+                    $"远征中   ·   预计归队  {mission.Arrival}";
+            if (trip.Progress==Journey.Stage.AtGuild) chapter.text="冷炉余光     /     公会保管";
             if (trip.Progress==Journey.Stage.Complete)
             {
                 var guild=trip.Guild;
@@ -341,6 +347,8 @@ namespace Ember
             if (trip.InVillage)
             {
                 Sign(0,trip.envoy,trip.Progress==Journey.Stage.Offer ? "公会使者  ·  委托" :
+                    trip.Progress==Journey.Stage.AtGuild ? "公会使者  ·  火种" :
+                    trip.CanDispatch ? "公会使者  ·  远征" :
                     trip.Progress==Journey.Stage.Complete ? "公会使者  ·  悬赏" : "公会使者",2.46f);
                 Sign(1,trip.smith,trip.Rebuilt ? "铁匠  ·  开炉" : trip.HasEmber ? "铁匠  ·  修复" : "铁匠  ·  冷炉",2.27f);
                 Sign(2,trip.departure,"林间哨所",2.12f);
@@ -365,7 +373,8 @@ namespace Ember
         void LateUpdate()
         {
             if (!root) return;
-            world.alpha=game.Browsing || game.Paused || game.AtBoard || game.AtTrades ? 0 : 1;
+            world.alpha=game.Browsing || game.Paused || game.AtBoard || game.AtTrades || game.AtCommission ? 0 : 1;
+            DrawCommission();
             DrawTrades();
             DrawBoard();
             DrawPack();
@@ -380,10 +389,17 @@ namespace Ember
             if (game.Paused)
             {
                 var record=game.Record;
+                var mission=game.Quest.Mission;
+                string ending=game.Quest.Progress!=Journey.Stage.Complete ? "尚未结章" :
+                    mission.smithEnding ? "热锻交货" : "实战试用";
+                string expedition=mission.Away ? $"远征还需 {mission.Remaining} 分" :
+                    mission.Earned>0 ? $"远征收入 {mission.Earned} 铜币" : "未派遣远征";
                 string status=game.Quest.Progress==Journey.Stage.Offer && !game.Trades.Started ? "尚未接取委托" :
                     game.Save.Warning!=null ? "请检查存档提示" : "已保存   /   下次从本区域安全点继续";
                 menu.text=$"<size=30><color=#FFD17C>旅途暂停</color></size>\n\n冷炉余光     {record.Duration}     败退 {record.defeats} 次\n"+
-                    $"最近败退    {record.lastDefeat}\n{record.Longest}\n\n<color=#50DCCA>{status}</color>\n\nEsc   继续冒险          Q   退出游戏";
+                    $"最近败退    {record.lastDefeat}\n{record.Longest}\n\n{mission.Clock}     {expedition}\n"+
+                    $"{ending}     ·     灰烬王个人首胜    {(mission.kingSlain ? "已达成" : "未达成")}\n\n"+
+                    $"<color=#50DCCA>{status}</color>\n\nEsc   继续冒险          Q   退出游戏";
             }
             defeat.enabled=!hero.Alive;
             noticePanel.gameObject.SetActive(game.Now < toastUntil && hero.Alive);
