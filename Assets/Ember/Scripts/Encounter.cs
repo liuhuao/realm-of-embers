@@ -48,6 +48,7 @@ namespace Ember
             foreach (var e in Quest.guards) e.Bind(rules);
             Elite = enemies.Single(e => e.Unit.elite).Unit;
             Quest.Bind(this);
+            BuildTrainingPost();
             cameraRig.Bind(this);
             player.Bind(rules.health);
             motor = player.GetComponent<CharacterController>();
@@ -76,7 +77,7 @@ namespace Ember
 
         void OnApplicationQuit()
         {
-            if (!checking && Save!=null && Quest.Progress!=Journey.Stage.Offer) Save.Write();
+            if (!checking && Save!=null && (Quest.Progress!=Journey.Stage.Offer || Trades.Started)) Save.Write();
         }
 
         public bool CanWindUp(Raider e)
@@ -94,6 +95,19 @@ namespace Ember
             if (key == null || mouse == null) return;
             int step = key.downArrowKey.wasPressedThisFrame || key.sKey.wasPressedThisFrame ? 1 :
                 key.upArrowKey.wasPressedThisFrame || key.wKey.wasPressedThisFrame ? -1 : 0;
+            if (AtTrades)
+            {
+                int cut=key.rightArrowKey.wasPressedThisFrame || key.dKey.wasPressedThisFrame ? 1 :
+                    key.leftArrowKey.wasPressedThisFrame || key.aKey.wasPressedThisFrame ? -1 : 0;
+                TradeInput(step,cut,key.xKey.wasPressedThisFrame,key.enterKey.wasPressedThisFrame,
+                    key.vKey.wasPressedThisFrame || key.escapeKey.wasPressedThisFrame);
+                return;
+            }
+            if (key.vKey.wasPressedThisFrame && !Paused && !Browsing && !AtBoard && player.Alive)
+            {
+                OpenTrades();
+                return;
+            }
             if (AtBoard)
             {
                 BoardInput(step,key.enterKey.wasPressedThisFrame,key.escapeKey.wasPressedThisFrame);
@@ -136,12 +150,12 @@ namespace Ember
         {
             Paused=!Paused;
             Time.timeScale=Paused ? 0 : 1;
-            if (Paused && Quest.Progress!=Journey.Stage.Offer) Changed();
+            if (Paused && (Quest.Progress!=Journey.Stage.Offer || Trades.Started)) Changed();
         }
 
         public void Interact()
         {
-            if (!player.Alive || Paused || Browsing || AtBoard) return;
+            if (!player.Alive || Paused || Browsing || AtBoard || AtTrades) return;
             if (Bag.Nearby!=null)
             {
                 Bag.Collect();
@@ -201,7 +215,7 @@ namespace Ember
 
         public void Step(Vector3 motion, Vector3 aim, bool sprint, bool strike, bool dodge, bool reset, float dt, int skill=0)
         {
-            if (Paused || Browsing || AtBoard) return;
+            if (Paused || Browsing || AtBoard || AtTrades) return;
             Now += dt;
             Record.Tick(Quest,dt);
             if (skill!=0 && (Remaining(skill)>0 || Blade.Action!=BladeState.Phase.Free)) skill=0;
@@ -231,6 +245,11 @@ namespace Ember
                         player.Face(evade);
                         dodgeStep = 0;
                         player.Play("Evade",.3667f/rules.dodgeTime,true);
+                        if (Quest.InVillage && Trades.Drill(true))
+                        {
+                            Changed();
+                            hud.Notice("演练完成   /   回公会使者旁按 V 交付");
+                        }
                     }
                     float t = Mathf.Clamp01(dodgeStep + dt / rules.dodgeTime);
                     travel = evade * ((1-dodgeStep)*(1-dodgeStep)-(1-t)*(1-t)) * rules.dodgeDistance;

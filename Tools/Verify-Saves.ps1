@@ -2,7 +2,8 @@
 param(
     [Parameter(Mandatory)][string]$Player,
     [Parameter(Mandatory)][string]$Snapshots,
-    [string]$LegacySnapshots
+    [string]$LegacySnapshots,
+    [string]$TradeSnapshots
 )
 
 $ErrorActionPreference = 'Stop'
@@ -17,11 +18,14 @@ function Test-AdventureReload([string]$Case, [string]$Stage, [string]$Fault, [st
     $file = Join-Path $folder 'journey.json'
     $log = Join-Path $work 'player.log'
     $legacy = $Case.StartsWith('Legacy')
-    $folderIn = if ($legacy) { (Resolve-Path -LiteralPath $LegacySnapshots).Path } else { $source }
+    $folderIn = if ($legacy) { (Resolve-Path -LiteralPath $LegacySnapshots).Path }
+        elseif ($Stage -eq 'Offer') { (Resolve-Path -LiteralPath $TradeSnapshots).Path }
+        else { $source }
     $expected = [IO.File]::ReadAllText((Join-Path $folderIn "$Snapshot.json"))
     $original = $expected | ConvertFrom-Json
     $content = $expected
     $flags = '-batchmode -emberCheck -resumeCheck'
+    if ($Case -eq 'TradeRedeem') { $flags += ' -tradeRedeem' }
     if ($Fault -eq 'blocked') {
         New-Item -ItemType Directory -Path "$file.tmp" | Out-Null
         $flags += ' -blockedSave'
@@ -32,7 +36,7 @@ function Test-AdventureReload([string]$Case, [string]$Stage, [string]$Fault, [st
     } elseif ($Fault) {
         $flags += ' -invalidSave'
         if ($Fault -eq 'future') {
-            $content = $expected.Replace('"version": 2','"version": 99')
+            $content = $expected.Replace('"version": '+$original.version,'"version": 99')
             [IO.File]::WriteAllText("$file.bak",$expected)
         } elseif ($Fault -eq 'spent') {
             $content = $expected.Replace('"ember": "spent"','"ember": "held"')
@@ -48,6 +52,12 @@ function Test-AdventureReload([string]$Case, [string]$Stage, [string]$Fault, [st
             $content = $expected.Replace('"activeBounty": "Road"','"activeBounty": "Unknown"')
         } elseif ($Fault -eq 'paidActive') {
             $content = $expected.Replace('"activeBounty": "None"','"activeBounty": "Road"')
+        } elseif ($Fault -eq 'badFocus') {
+            $content = $expected.Replace('"active": 1','"active": 9')
+        } elseif ($Fault -eq 'badClaim') {
+            $content = $expected.Replace('"used": 2','"used": 1')
+        } elseif ($Fault -eq 'badProgress') {
+            $content = $expected.Replace('"steps": 1','"steps": 9')
         } else {
             $content = '{'
             [IO.File]::WriteAllText("$file.bak",'{')
@@ -66,15 +76,23 @@ function Test-AdventureReload([string]$Case, [string]$Stage, [string]$Fault, [st
         if (!(Select-String -LiteralPath $log -Pattern "^RESUME $Stage " -Quiet)) { throw "Wrong stage: $Case" }
         # A refresh or payment writes another snapshot after the first round trip.
         $payment = $Case.StartsWith('Ready')
-        $copy = if ($payment -or ($Stage -eq 'Complete' -and $original.area -ne 'Village')) { "$file.bak" } else { $file }
+        $copy = if ($payment -or $Case -eq 'TradeRedeem' -or ($Stage -eq 'Complete' -and $original.area -ne 'Village')) { "$file.bak" } else { $file }
+        if ($Case -eq 'TradeRedeem' -and (!(Select-String -LiteralPath $log -Pattern '^TRIAL OK trade payment after reload' -Quiet) -or
+            [IO.File]::ReadAllText($file) -cne [IO.File]::ReadAllText((Join-Path $folderIn 'HandedIn.json')))) {
+            throw 'Trade payout differs across restart'
+        }
         if ($payment -and !(Select-String -LiteralPath $log -Pattern '^TRIAL OK payment after reload' -Quiet)) {
             throw "Missing payment after reload: $Case"
         }
         $actual = [IO.File]::ReadAllText($copy)
-        if ($legacy) {
+        if ($original.version -lt 3) {
             $migrated = $actual | ConvertFrom-Json
-            if ($original.version -ne 1 -or $migrated.version -ne 2 -or $migrated.activeBounty -ne 'None' -or
-                $migrated.marked.Count -ne 0 -or $migrated.delivered.Count -ne 0) { throw "Bad migration: $Case" }
+            if ($migrated.version -ne 3 -or !$migrated.trades -or $migrated.trades.active -ne 0 -or
+                $migrated.trades.adventurer.stage -ne 0 -or $migrated.trades.smith.stage -ne 0) {
+                throw "Bad career migration: $Case"
+            }
+            if ($legacy -and ($original.version -ne 1 -or $migrated.activeBounty -ne 'None' -or
+                $migrated.marked.Count -ne 0 -or $migrated.delivered.Count -ne 0)) { throw "Bad guild migration: $Case" }
             foreach ($key in $original.PSObject.Properties.Name) {
                 if ($key -eq 'version') { continue }
                 if ((ConvertTo-Json -InputObject $original.$key -Depth 8) -cne (ConvertTo-Json -InputObject $migrated.$key -Depth 8)) {
@@ -109,4 +127,13 @@ if ($LegacySnapshots) {
     foreach ($stage in 'Seeking','Repaired','Complete') {
         Test-AdventureReload "Legacy$stage" $stage
     }
+}
+if ($TradeSnapshots) {
+    foreach ($name in 'Lesson','Order','FirstCut','Finished','HandedIn','BothPaid') {
+        Test-AdventureReload $name 'Offer' '' $name
+    }
+    Test-AdventureReload 'TradeRedeem' 'Offer' '' 'Finished'
+    Test-AdventureReload 'TradeFocus' 'Offer' 'badFocus' 'Finished'
+    Test-AdventureReload 'TradeClaim' 'Offer' 'badClaim' 'Finished'
+    Test-AdventureReload 'TradeSteps' 'Offer' 'badProgress' 'FirstCut'
 }

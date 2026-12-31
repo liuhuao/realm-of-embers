@@ -79,6 +79,7 @@ namespace Ember
             public string[] owned, equipped, defeated;
             public Loot[] loot;
             public TrialRecord record;
+            public TradeBook trades;
         }
 
         readonly Encounter game;
@@ -104,7 +105,7 @@ namespace Ember
             var trip=game.Quest;
             var bag=game.Bag;
             return new Data {
-                version=2, area=trip.Region.ToString(), stage=trip.Progress.ToString(),
+                version=3, trades=game.Trades, area=trip.Region.ToString(), stage=trip.Progress.ToString(),
                 activeBounty=trip.Guild.Current, marked=trip.Guild.Marks, delivered=trip.Guild.Delivered,
                 ember=EmberState(trip.Progress), forge=trip.Rebuilt ? "lit" : "cold", level=trip.Level,
                 owned=bag.Items.Where(i=>i.Owned).Select(i=>i.Model).ToArray(),
@@ -117,7 +118,8 @@ namespace Ember
 
         bool Valid(Data data)
         {
-            if (data==null || data.version!=2 || data.record==null || !data.record.Valid ||
+            if (data==null || data.version!=3 || data.trades==null || !data.trades.Valid ||
+                data.record==null || !data.record.Valid ||
                 data.owned==null || data.equipped==null || data.defeated==null || data.loot==null ||
                 !Enum.TryParse(data.stage,out Journey.Stage stage) || stage.ToString()!=data.stage || !Enum.IsDefined(typeof(Journey.Stage),stage) ||
                 !Enum.TryParse(data.area,out Journey.Area area) || area.ToString()!=data.area || !Enum.IsDefined(typeof(Journey.Area),area))
@@ -152,13 +154,18 @@ namespace Ember
             Data data;
             try { data=JsonUtility.FromJson<Data>(json); }
             catch (ArgumentException) { return null; }
-            if (data!=null && data.version>2) throw new InvalidDataException("Newer save version");
+            if (data!=null && data.version>3) throw new InvalidDataException("Newer save version");
             if (data!=null && data.version==1)
             {
                 data.version=2;
                 data.activeBounty="None";
                 data.marked=Array.Empty<string>();
                 data.delivered=Array.Empty<string>();
+            }
+            if (data!=null && data.version==2)
+            {
+                data.version=3;
+                data.trades=new TradeBook();
             }
             return Valid(data) ? data : null;
         }
@@ -189,6 +196,7 @@ namespace Ember
             game.Quest.Restore(Enum.Parse<Journey.Area>(data.area),Enum.Parse<Journey.Stage>(data.stage));
             game.Quest.Guild.Restore(data.activeBounty,data.marked,data.delivered);
             game.Record=data.record;
+            game.Trades=data.trades;
             var bag=game.Bag;
             foreach (var item in bag.Items) item.Owned=data.owned.Contains(item.Model);
             foreach (var item in bag.Items.Where(i=>data.equipped.Contains(i.Model))) bag.Equip(item);

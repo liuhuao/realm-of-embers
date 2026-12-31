@@ -356,7 +356,7 @@ namespace Ember.Editor
             EditorBuildSettings.scenes=new[]{new EditorBuildSettingsScene(SceneFile,true)};
             PlayerSettings.companyName="Ember Workshop";
             PlayerSettings.productName="EmberRealm";
-            PlayerSettings.bundleVersion="0.5.0";
+            PlayerSettings.bundleVersion="0.6.0";
             PlayerSettings.SetApplicationIdentifier(UnityEditor.Build.NamedBuildTarget.Standalone,"com.emberworkshop.emberrealm");
             AssetDatabase.SaveAssets();
             Debug.Log("OUTPOST scene saved");

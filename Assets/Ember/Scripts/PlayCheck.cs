@@ -38,7 +38,8 @@ namespace Ember
             }
             start=Time.realtimeSinceStartup;
             Application.logMessageReceived+=CountError;
-            StartCoroutine(args.Contains("-resumeCheck") ? Resume() : Trial());
+            StartCoroutine(args.Contains("-resumeCheck") ? Resume() :
+                args.Contains("-tradeCheck") ? CareerTrial() : Trial());
         }
 
         void CountError(string message,string stack,LogType kind)
@@ -177,6 +178,152 @@ namespace Ember
             Shot("00-smith");
             yield return Use(trip.departure);
             Check(trip.Region==Journey.Area.Woods && trip.Progress==Journey.Stage.Seeking,"departed from village");
+        }
+
+        IEnumerator Mentor(Transform npc)
+        {
+            yield return Walk(npc.position.x,npc.position.z-1.15f);
+            game.OpenTrades();
+            Check(game.AtTrades && game.BesideMentor && game.Page.Smith==(npc==game.Quest.smith),
+                "reachable mentor "+npc.name);
+            yield return null;
+        }
+
+        IEnumerator Train(int hits)
+        {
+            var post=game.Post.position;
+            yield return Walk(post.x+1.56f,post.z);
+            var job=game.Trades.adventurer;
+            // Face away once to make sure proximity alone never counts as a hit.
+            for (int attempt=0;attempt<=hits;attempt++)
+            {
+                game.Step(Vector3.zero,attempt==0 ? Vector3.right : Vector3.left,false,true,false,false,Time.deltaTime);
+                yield return null;
+                while (game.Blade.Action!=BladeState.Phase.Free) { Frame(); yield return null; }
+                Check(job.steps==attempt && job.Practicing,"practice hits "+attempt);
+            }
+            Shot("career-target"+hits);
+            Frame(Vector3.right,roll:true);
+            yield return null;
+            while (game.Blade.Action!=BladeState.Phase.Free) { Frame(); yield return null; }
+            Check(!job.Practicing && !game.Trades.Drill(true),"dodge completes exactly once");
+        }
+
+        IEnumerator CareerTrial()
+        {
+            yield return null;
+            Debug.Log("TRIAL SAVE "+game.Save.PathName);
+            var trip=game.Quest;
+            var book=game.Trades;
+            var smith=book.smith;
+            var scout=book.adventurer;
+            var model=game.Post.GetComponentInChildren<MeshRenderer>();
+            Check(!book.Started && trip.Progress==Journey.Stage.Offer && book.Coins==0,"untrained village start");
+            Check(model && model.bounds.size.y>1.7f && model.bounds.size.y<2.1f &&
+                Mathf.Abs(model.bounds.min.y)<.06f && game.Post.GetComponent<CapsuleCollider>(),
+                "training post collision and bounds "+model.bounds);
+            Check(model.sharedMaterials.Length>=5 && model.sharedMaterials.All(m=>m && m.shader &&
+                (SystemInfo.graphicsDeviceType==GraphicsDeviceType.Null || m.shader.isSupported)),
+                "training post palette "+string.Join(",",model.sharedMaterials.Select(m=>m.name)));
+            for (int i=0;i<10;i++) { Frame(); yield return null; }
+            Shot("career-village");
+            game.OpenTrades();
+            game.TradeInput(confirm:true);
+            game.TradeInput(equip:true);
+            float time=game.Now;
+            Frame(Vector3.right);
+            game.Interact();
+            Check(!game.BesideMentor && !book.Started && game.Now==time && Time.timeScale==0 &&
+                book.active==TradeBook.Trade.None,"handbook pauses and blocks remote training");
+            game.TradeInput(close:true);
+            yield return Mentor(trip.smith);
+            Shot("career-mentor");
+            game.TradeInput(confirm:true);
+            yield return null;
+            Snapshot(Journey.Stage.Offer,"Lesson");
+            game.TradeInput(confirm:true);
+            Check(smith.steps==0 && smith.Remaining==2 && smith.Practicing,"wrong cut consumes nothing");
+            game.TradeInput(cut:1);
+            yield return null;
+            Shot("career-leather");
+            game.TradeInput(confirm:true);
+            game.TradeInput(confirm:true);
+            Check(smith.Learned && smith.Skill==10 && book.active==TradeBook.Trade.Smith && !trip.Rebuilt,
+                "smith qualifies at cold forge");
+            game.TradeInput(confirm:true);
+            yield return null;
+            Snapshot(Journey.Stage.Offer,"Order");
+            game.TradeInput(close:true);
+            yield return Mentor(trip.envoy);
+            game.TradeInput(confirm:true);
+            Check(!game.AtTrades && scout.Practicing && !book.Drill(true),"drill requires hit before dodge");
+            yield return Train(1);
+            yield return Mentor(trip.envoy);
+            game.TradeInput(confirm:true);
+            Check(scout.Learned && smith.Practicing && book.active==TradeBook.Trade.Smith,
+                "second apprenticeship preserves active order and specialty");
+            game.TradeInput(close:true);
+            yield return Mentor(trip.smith);
+            foreach (var size in new[]{2,3,1})
+            {
+                if (size!=1) game.TradeInput(cut:size==3 ? -1 : 1);
+                game.TradeInput(confirm:true);
+                yield return null;
+                if (size==2) Snapshot(Journey.Stage.Offer,"FirstCut");
+            }
+            Check(smith.stage==TradeBook.Stage.Delivery && smith.used==TradeBook.Trade.Smith &&
+                book.Coins==0,"completed work awaits handover");
+            game.TradeInput(step:1);
+            game.TradeInput(equip:true);
+            game.TradeInput(step:-1);
+            yield return null;
+            Check(book.active==TradeBook.Trade.Adventurer && smith.Extra(book.active)==6,
+                "reserved leather blocks second bonus");
+            Snapshot(Journey.Stage.Offer,"Finished");
+            Shot("career-finished");
+            game.TradeInput(confirm:true);
+            yield return null;
+            Check(book.Coins==30 && smith.Skill==25 && scout.Skill==10 && smith.paid==1,
+                "first payout and independent skills");
+            Snapshot(Journey.Stage.Offer,"HandedIn");
+            Shot("career-paid");
+            game.TradeInput(confirm:true);
+            Check(book.Coins==30 && smith.steps==0 && smith.Practicing && smith.Cut==3,
+                "repeat visit starts new work without duplicate payout");
+            game.TradeInput(close:true);
+            yield return Mentor(trip.envoy);
+            game.TradeInput(confirm:true);
+            yield return Train(3);
+            yield return Mentor(trip.envoy);
+            game.TradeInput(confirm:true);
+            yield return null;
+            Check(book.Coins==52 && scout.Skill==25 && smith.Skill==25 && !trip.HasEmber &&
+                !trip.Rebuilt && trip.Guild.Rank==0 && game.Record.Seconds==0,"escort payout independent of story");
+            Snapshot(Journey.Stage.Offer,"BothPaid");
+            game.TradeInput(close:true);
+            yield return Mentor(trip.smith);
+            foreach (var size in new[]{3,1,2})
+            {
+                if (size!=1) game.TradeInput(cut:size==3 ? -1 : 1);
+                game.TradeInput(confirm:true);
+            }
+            Check(smith.used==TradeBook.Trade.None && smith.Extra(book.active)==4,"new order can use escort");
+            game.TradeInput(confirm:true);
+            yield return null;
+            Check(book.Coins==80 && smith.Skill==40 && scout.Skill==25 && smith.paid==2,
+                "second order upgrades smith alone");
+            Shot("career-rank");
+            game.TradeInput(close:true);
+            yield return Mentor(trip.envoy);
+            game.TradeInput(close:true);
+            game.TogglePause();
+            yield return null;
+            game.TogglePause();
+            game.Interact();
+            yield return null;
+            Check(trip.Progress==Journey.Stage.Smith && game.Save.Warning==null && book.Coins==80,
+                "original commission still available");
+            Exit(errors==0 ? 0 : 1);
         }
 
         IEnumerator Trial()
@@ -737,6 +884,18 @@ namespace Ember
                 yield break;
             }
             Check(game.Save.Warning==null,"save after reload");
+            if (args.Contains("-tradeRedeem"))
+            {
+                var book=game.Trades;
+                Check(trip.Progress==Journey.Stage.Offer && book.smith.used==TradeBook.Trade.Smith &&
+                    book.active==TradeBook.Trade.Adventurer && book.Coins==0,"trade reservation survives restart");
+                yield return Mentor(trip.smith);
+                game.TradeInput(confirm:true);
+                yield return null;
+                Check(book.Coins==30 && book.smith.Skill==25 && book.adventurer.Skill==10 &&
+                    book.smith.stage==TradeBook.Stage.Qualified,"trade payment after reload");
+                game.TradeInput(close:true);
+            }
             if (trip.Progress==Journey.Stage.Complete)
             {
                 Check(bag.WearingEmber && trip.Level==2 && !trip.king.Unit.Alive,"completed kit persists");

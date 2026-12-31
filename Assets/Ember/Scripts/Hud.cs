@@ -4,7 +4,7 @@ using UnityEngine.UI;
 
 namespace Ember
 {
-    public sealed class Hud : MonoBehaviour
+    public sealed partial class Hud : MonoBehaviour
     {
         static readonly Color danger = Hex("802d21",.95f), ink = Hex("102630",.94f), ivory = Hex("fff3d6"), amber = Hex("ffd17c"),
             sea = Hex("50dcca"), red = Hex("ff7658"), pale = Hex("cee2dc");
@@ -28,7 +28,7 @@ namespace Ember
         };
         readonly Image[] pips = new Image[2];
         TextMeshProUGUI vital, prompt, quest, chapter, region, toast, defeat, menu, rank, warning;
-        readonly TextMeshProUGUI[] landmarks=new TextMeshProUGUI[3];
+        readonly TextMeshProUGUI[] landmarks=new TextMeshProUGUI[4];
         Image noticePanel, interaction, playerMark;
         Image[] tellPlates;
         Image[] bars, fills;
@@ -183,11 +183,12 @@ namespace Ember
             Label(panel,mid,0,-224,744,36,"W S   选择                 Enter   装备 / 卸下                 B / Esc   返回",17,amber);
             packPanel.gameObject.SetActive(false);
             BuildBoard(canvas.transform,mid);
+            BuildTrades(canvas.transform,mid);
             warning=Label(canvas.transform,new Vector2(.5f,1),0,-82,460,32,"",17,amber);
             warning.outlineColor=ink;
             warning.outlineWidth=.32f;
             Notice(game.Save.Loaded ? "已读取旅程   /   "+game.Quest.Objective(game.Elite.Alive,game.Bag) :
-                "栖火村    /    靠近公会使者，按 F 交谈",3);
+                "栖火村    /    F 主线交谈    ·    V 拜师学艺",4);
         }
 
         void BuildBoard(Transform canvas,Vector2 mid)
@@ -308,7 +309,7 @@ namespace Ember
             rank.text=$"行者  ·  {trip.Level} 级";
             chapter.text=trip.HasEmber ? "冷炉余光     /     火种 × 1" : trip.Rebuilt ? "冷炉余光     /     炉火重燃" : "冷炉余光";
             quest.text=trip.Objective(game.Elite.Alive,game.Bag);
-            region.text=trip.InVillage ? "栖火村   ·   F 交谈或出发" : trip.InVault ?
+            region.text=trip.InVillage ? "栖火村   ·   F 主线    V 百业手册" : trip.InVault ?
                 "沉炉地牢   ·   击杀守军恢复生命" : "林间哨所   ·   右侧林缘可绕行";
             if (trip.Progress==Journey.Stage.Complete)
             {
@@ -333,6 +334,10 @@ namespace Ember
                 panel.anchoredPosition=point;
                 text.text=label;
             }
+            var drill=game.Trades.adventurer;
+            if (trip.InVillage && drill.Practicing)
+                Sign(3,game.Post,drill.steps==drill.Goal ? "空格   闪避" : $"木靶  ·  {drill.steps}/{drill.Goal}",2.12f);
+            else landmarks[3].transform.parent.gameObject.SetActive(false);
             if (trip.InVillage)
             {
                 Sign(0,trip.envoy,trip.Progress==Journey.Stage.Offer ? "公会使者  ·  委托" :
@@ -353,12 +358,15 @@ namespace Ember
             interaction.gameObject.SetActive(game.player.Alive && (drop!=null || spot || game.CloseToFire));
             prompt.text=drop!=null ? "[ F ]   拾取 "+drop.Name : spot ? "[ F ]   "+trip.Prompt(spot,game.Elite.Alive) :
                 game.CloseToFire ? "[ R ]   篝火重燃   ·   刷新本区敌人" : "";
+            if (trip.InVillage && (spot==trip.envoy || spot==trip.smith))
+                prompt.text+=spot==trip.envoy ? "      [ V ] 冒险者" : "      [ V ] 铁匠";
         }
 
         void LateUpdate()
         {
             if (!root) return;
-            world.alpha=game.Browsing || game.Paused || game.AtBoard ? 0 : 1;
+            world.alpha=game.Browsing || game.Paused || game.AtBoard || game.AtTrades ? 0 : 1;
+            DrawTrades();
             DrawBoard();
             DrawPack();
             var hero = game.player;
@@ -372,7 +380,7 @@ namespace Ember
             if (game.Paused)
             {
                 var record=game.Record;
-                string status=game.Quest.Progress==Journey.Stage.Offer ? "尚未接取委托" :
+                string status=game.Quest.Progress==Journey.Stage.Offer && !game.Trades.Started ? "尚未接取委托" :
                     game.Save.Warning!=null ? "请检查存档提示" : "已保存   /   下次从本区域安全点继续";
                 menu.text=$"<size=30><color=#FFD17C>旅途暂停</color></size>\n\n冷炉余光     {record.Duration}     败退 {record.defeats} 次\n"+
                     $"最近败退    {record.lastDefeat}\n{record.Longest}\n\n<color=#50DCCA>{status}</color>\n\nEsc   继续冒险          Q   退出游戏";

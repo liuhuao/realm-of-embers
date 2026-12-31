@@ -66,6 +66,8 @@ namespace Ember
         void Swing()
         {
             int skill=Blade.Skill;
+            if (Quest.InVillage && skill==0 && Trades.adventurer.Practicing)
+                PracticeHit();
             if (Bag.Weapon==0)
             {
                 if (skill==1) Burst(player.Position,rules.spinRadius,rules.spin);

@@ -32,7 +32,7 @@ palette = {
     "Fern":"3e7759", "Grass":"6b9956", "Bloom":"ffd873", "Petal":"ffd4b9",
     "Lake":"306c7b", "Foam":"84ced0"
 }
-if not any(flag in sys.argv for flag in ("--phase2","--phase3","--phase4")):
+if not any(flag in sys.argv for flag in ("--phase2","--phase3","--phase4","--phase6")):
     (MODELS / "Palette.csv").write_text("".join(f"{key},{value}\n" for key,value in palette.items()), encoding="utf-8")
 materials = {}
 for key, value in palette.items():
@@ -327,6 +327,25 @@ def character(kind):
     export(rig)
     save(kind)
     clear()
+
+if '--phase6' in sys.argv:
+    MODELS=MODELS/'Resources'
+    start('TrainingPost')
+    loft((0,0,0),[(0,.51,.51),(.16,.51,.51),(.22,.41,.41)],'Rock',8)
+    box((0,0,.98),(.21,.21,1.65),'Bark',bevel=.025)
+    for side in [-1,1]:
+        rod((side*.34,0,.16),(0,0,.68),.078,'Wood',6)
+        box((side*.51,0,1.26),(.46,.15,.15),'Wood',bevel=.018)
+        box((side*.66,0,1.26),(.095,.18,.18),'Gold')
+    for z in [.31,.65,1.8]:
+        box((0,0,z),(.245,.245,.09),'Gold')
+    for y,r,col in [(0,.565,'Bark'),(-.12,.53,'Gold'),(-.17,.475,'Red'),
+                    (-.205,.35,'Ivory'),(-.24,.24,'Red'),(-.275,.125,'Wine')]:
+        rod((0,y,1.24),(0,y-.125 if y==0 else y-.054,1.24),r,col,16)
+    diamond((0,-.335,1.24),.093,.135,'Sun')
+    export()
+    save('TrainingPost')
+    sys.exit(0)
 
 if '--phase4' in sys.argv:
     # Repair kit shares the ColdForge ground pivot. Keep its original stonework intact.

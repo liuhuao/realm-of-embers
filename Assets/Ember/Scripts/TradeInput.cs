@@ -1,0 +1,112 @@
+using UnityEngine;
+using Stage = Ember.TradeBook.Stage;
+
+namespace Ember
+{
+    public sealed partial class Encounter
+    {
+        internal TradeBook Trades { get; set; } = new();
+        internal bool AtTrades { get; private set; }
+        internal Transform Post { get; private set; }
+        internal int CutLength { get; private set; }
+        internal string TradeMessage { get; private set; }
+        internal TradeBook.Career Page => Selected==0 ? Trades.adventurer : Trades.smith;
+        internal bool BesideMentor => Quest.InVillage &&
+            Quest.Nearby(player.Position)==(Page.Smith ? Quest.smith : Quest.envoy);
+
+        void BuildTrainingPost()
+        {
+            Post=new GameObject("Practice yard").transform;
+            Post.SetParent(Quest.villageSpawn.parent,false);
+            Post.position=Quest.villageSpawn.position+new Vector3(-3.15f,0,.05f);
+            Post.rotation=Quaternion.Euler(0,134,0);
+            Instantiate(Resources.Load<GameObject>("TrainingPost"),Post,false);
+            var body=Post.gameObject.AddComponent<CapsuleCollider>();
+            body.center=Vector3.up*.94f;
+            body.height=1.88f;
+            body.radius=.43f;
+        }
+
+        void PracticeHit()
+        {
+            var target=Vector3.ProjectOnPlane(Post.position-player.Position,Vector3.up);
+            bool aimed=Bag.Weapon==0 ? Vector3.Angle(player.Forward,target)<=rules.halfAngle[Blade.Cut] :
+                Vector3.Dot(player.Forward,target)>0 && Mathf.Abs(Vector3.Dot(player.transform.right,target))<=.57f;
+            if (!aimed || target.magnitude>Reach || !Field.Clear(player.Position,Post.position) || !Trades.Drill(false))
+                return;
+            Changed();
+            cameraRig.Impact(.075f);
+            var job=Trades.adventurer;
+            hud.Notice(job.steps==job.Goal ? "木靶命中   /   按空格闪避" : $"命中木靶    {job.steps} / {job.Goal}",2);
+        }
+
+        internal void OpenTrades()
+        {
+            if (Paused || Browsing || AtBoard || AtTrades || !player.Alive) return;
+            if (Blade.Action!=BladeState.Phase.Free)
+            {
+                hud.Notice("动作结束后可查看职业");
+                return;
+            }
+            var spot=Quest.Nearby(player.Position);
+            Selected=spot==Quest.smith || spot!=Quest.envoy && Trades.active==TradeBook.Trade.Smith ? 1 : 0;
+            TradeMessage="";
+            CutLength=1;
+            AtTrades=true;
+            Time.timeScale=0;
+        }
+
+        internal void TradeInput(int step=0,int cut=0,bool equip=false,bool confirm=false,bool close=false)
+        {
+            if (!AtTrades) return;
+            if (!close && step==0 && cut==0 && !equip && !confirm) return;
+            hud.RefreshTrades();
+            if (close)
+            {
+                AtTrades=false;
+                Time.timeScale=1;
+                return;
+            }
+            if (step!=0)
+            {
+                Selected=1-Selected;
+                TradeMessage="";
+                CutLength=1;
+                return;
+            }
+            var job=Page;
+            if (equip)
+            {
+                if (!job.Learned) TradeMessage="完成入门练习并回报导师后解锁";
+                else if (Trades.Equip(job))
+                {
+                    Changed();
+                    TradeMessage="当前专精   /   "+job.Specialty;
+                }
+                else TradeMessage="已启用此专精";
+                return;
+            }
+            if (!BesideMentor) return;
+            if (job.Practicing)
+            {
+                if (!job.Smith) return;
+                if (cut!=0)
+                {
+                    CutLength=1+(CutLength-1+cut+3)%3;
+                    TradeMessage="";
+                    return;
+                }
+            }
+            if (!confirm) return;
+            TradeMessage=Trades.Visit(job,CutLength);
+            Changed();
+            CutLength=1;
+            if (!job.Smith && job.Practicing)
+            {
+                AtTrades=false;
+                Time.timeScale=1;
+                hud.Notice(TradeMessage,4);
+            }
+        }
+    }
+}
