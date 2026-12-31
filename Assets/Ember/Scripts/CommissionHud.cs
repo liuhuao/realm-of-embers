@@ -48,7 +48,7 @@ namespace Ember
             var trip=game.Quest;
             var m=trip.Mission;
             bool smith=trip.CanInspect;
-            bool ready=game.Trades.smith.paid>0;
+            bool ready=game.Trades.Supplies>0;
             bool arrived=trip.Progress==Journey.Stage.AtGuild;
             commissionTitle.text=smith ? "热锻检验" : arrived ? "归队战报" : "公会远征";
             clock.text=$"{m.Clock}      /      铜币   {game.Coins}";
@@ -67,10 +67,10 @@ namespace Ember
             {
                 bool done=m.inspection==3;
                 headline.text=done ? "三道工序合格   /   等待交货" : $"第 {m.inspection+1} 道   ·   {m.Process}     /     目标   {heats[m.Heat-1]}";
-                brief.text=done ? "护甲已通过炉温检验，交给巡卫即可完成「冷炉余光」。\n你将升至 2 级，焰心石仍可留在背包中使用。" :
-                    "用重燃的炉火锻好最后一块护甲。按目标调节炉温，再落锤。\n"+
+                brief.text=done ? "锻件已通过炉温检验，交给巡卫即可完成「冷炉余光」。\n你将升至 2 级，焰心石仍可留在背包中使用。" :
+                    "用重燃的炉火完成锻件。按目标调节炉温，再落锤。\n"+
                     (game.WrongHeat ? "炉温不合，试件已保留。调整档位后再试。" : $"已检验   {m.inspection} / 3     ·     离开后可从当前工序继续");
-                command.text=done ? "Enter    交付护甲并结章" : "A / D    调节炉温                 Enter    落锤检验";
+                command.text=done ? "Enter    交付锻件并结章" : "A / D    调节炉温                 Enter    落锤检验";
                 footnote.text="也可戴上焰心石出村试用   ·   结章奖励仅发一次";
             }
             else if (arrived)
@@ -84,19 +84,19 @@ namespace Ember
             else if (m.Away)
             {
                 headline.text=$"{m.Location}   /   预计 {m.Arrival} 归队";
-                brief.text=(m.supported ? $"增援护甲已送到，节省 1 箱补给。归队报酬共 {m.Pay} 铜币。" :
-                    $"可再交付一单修甲，提前 1 小时归队，省 1 箱补给，额外赚 {Expedition.Bonus} 铜币。")+
+                brief.text=(m.supported ? $"增援物资已送到，节省 1 箱补给。归队报酬共 {m.Pay} 铜币。" :
+                    $"再交一单远征补给可提前 1 小时归队，节省 1 箱补给，额外赚 {Expedition.Bonus} 铜币。")+
                     "\n关闭面板后时间继续。可接单、出村或在这里休息。";
                 command.text=$"R    休息至归队       /       跳过游戏内 {m.Remaining} 分钟";
                 footnote.text="休息不会刷新敌人   ·   亲征先取火种也会收到远征报酬";
             }
             else
             {
-                headline.text=ready ? "护甲已备齐   /   可以出发" : "筹备物资   /   缺少巡卫护甲";
+                headline.text=ready ? "补给已备齐   /   可以出发" : "筹备物资   /   等待订单交付";
                 brief.text=(ready ? "村民已备好其余物资。队伍必定带回火种，出发后仍可亲征。" :
-                    "在村东铁匠旁按 V 拜师，完成练习后再交付一单巡卫护甲。")+
+                    "按 V 查看修甲、配送和采集订单。交付任一补给订单即可派遣。")+
                     $"\n往返 3 小时   ·   公会提供补给 3 箱   ·   归队报酬 {Expedition.BasePay} 铜币";
-                command.text=ready ? "Enter    派遣远征队" : "交付修甲订单后，回到这里派遣";
+                command.text=ready ? "Enter    派遣远征队" : "交付补给订单后，回到这里派遣";
                 footnote.text="也可从北门亲征   ·   两条路线共用一枚火种";
             }
         }

@@ -64,6 +64,7 @@ namespace Ember
     // Only stable content names cross the file boundary. Combat resumes at a safe spawn.
     internal sealed class AdventureSave
     {
+        const int Version=7;
         [Serializable]
         sealed class Loot
         {
@@ -108,7 +109,7 @@ namespace Ember
             var trip=game.Quest;
             var bag=game.Bag;
             return new Data {
-                version=4, trades=game.Trades, mission=trip.Mission, area=trip.Region.ToString(), stage=trip.Progress.ToString(),
+                version=Version, trades=game.Trades, mission=trip.Mission, area=trip.Region.ToString(), stage=trip.Progress.ToString(),
                 activeBounty=trip.Guild.Current, marked=trip.Guild.Marks, delivered=trip.Guild.Delivered,
                 ember=EmberState(trip.Progress), forge=trip.Rebuilt ? "lit" : "cold", level=trip.Level,
                 owned=bag.Items.Where(i=>i.Owned).Select(i=>i.Model).ToArray(),
@@ -121,13 +122,18 @@ namespace Ember
 
         bool Valid(Data data)
         {
-            if (data==null || data.version!=4 || data.trades==null || !data.trades.Valid || data.mission==null ||
+            if (data==null || data.version!=Version || data.trades==null || !data.trades.Valid || data.mission==null ||
                 data.record==null || !data.record.Valid ||
                 data.owned==null || data.equipped==null || data.defeated==null || data.loot==null ||
                 !Enum.TryParse(data.stage,out Journey.Stage stage) || stage.ToString()!=data.stage || !Enum.IsDefined(typeof(Journey.Stage),stage) ||
                 !Enum.TryParse(data.area,out Journey.Area area) || area.ToString()!=data.area || !Enum.IsDefined(typeof(Journey.Area),area))
                 return false;
-            if (!data.mission.Valid(stage,data.trades,data.defeated.Contains(game.Quest.king.name)) ||
+            long ready=data.trades.cropReadyMs;
+            if (ready<0 || ready!=0 && (!data.trades.Page((int)TradeBook.Trade.Farmer-1).Practicing ||
+                ready<TradeBook.GrowthMs || ready-TradeBook.GrowthMs>data.mission.elapsedMs) ||
+                data.trades.marketCost>data.trades.Income+data.mission.Earned ||
+                data.trades.merchant.toolsOrder && stage<Journey.Stage.Repaired ||
+                !data.mission.Valid(stage,data.trades,data.defeated.Contains(game.Quest.king.name)) ||
                 !game.Quest.Guild.Valid(stage==Journey.Stage.Complete,data.activeBounty,data.marked,data.delivered) ||
                 data.ember!=EmberState(stage) || data.forge!=(stage>=Journey.Stage.Repaired ? "lit" : "cold") ||
                 data.level!=(stage==Journey.Stage.Complete ? 2 : 1) ||
@@ -157,7 +163,7 @@ namespace Ember
             Data data;
             try { data=JsonUtility.FromJson<Data>(json); }
             catch (ArgumentException) { return null; }
-            if (data!=null && data.version>4) throw new InvalidDataException("Newer save version");
+            if (data!=null && data.version>Version) throw new InvalidDataException("Newer save version");
             if (data!=null && data.version==1)
             {
                 data.version=2;
@@ -174,6 +180,28 @@ namespace Ember
             {
                 data.version=4;
                 data.mission=new Expedition { kingSlain=data.ember=="held" || data.ember=="spent" };
+            }
+            if (data!=null && data.version==4 && data.trades!=null)
+            {
+                // Merchant enum values had no meaning in v4.
+                if (data.trades.active>=TradeBook.Trade.Merchant) return null;
+                data.version=5;
+                data.trades.merchant=new TradeBook.Career { trade=TradeBook.Trade.Merchant };
+                data.trades.leather=0;
+                data.trades.marketCost=0;
+            }
+            if (data!=null && data.version==5 && data.trades!=null)
+            {
+                if (data.trades.active>=TradeBook.Trade.Hunter) return null;
+                data.version=6;
+                data.trades.gathering=TradeBook.NewGatheringCareers().Take(4).ToArray();
+            }
+            if (data!=null && data.version==6 && data.trades!=null)
+            {
+                if (data.trades.active>TradeBook.Trade.Fisher || data.trades.gathering?.Length!=4) return null;
+                data.version=Version;
+                data.trades.gathering=data.trades.gathering.Concat(TradeBook.NewGatheringCareers().Skip(4)).ToArray();
+                data.trades.cropReadyMs=0;
             }
             return Valid(data) ? data : null;
         }

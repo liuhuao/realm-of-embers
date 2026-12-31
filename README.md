@@ -1,10 +1,16 @@
 # 余烬之境 · 冷炉余光
 
-原创 3D 单机动作 RPG 第七阶段试玩版「远征启程」，版本 0.7.0。可以留在栖火村，靠修甲和热锻完成「冷炉余光」，也可以亲自击败灰烬王。
+原创 3D 单机动作 RPG 第十阶段试玩版「田畴百味」，版本 0.10.0。十门职业可在新档学习。
+
+**生产路线**　到村西公会使者旁按 V，选农夫、厨师或炼金师，按 Enter 免费领来料。沿主路向北，到北门西侧苗圃、主路东北侧灶台或北门东侧药台按 F。A/D 选方案，Enter 确认。农夫播种后可在苗圃按 R 休息到成熟，再按 Enter 收获。回公会回报、接单和交货。首单备货，远征中再交一单可支援。领火、点炉、锻造并热锻验收后结章。
+
+**采集路线**　到村西公会使者旁按 V，选猎人、矿工、伐木工或渔夫。Enter 领借用工具，到水井南侧对应工作点按 F，A/D 查看线索，Enter 确认操作。猎人也可在开放北门后去哨所篝火东侧的南岔标记兽径。回使者处按 V 回报并接单。带回两份本职物资即可筹备远征，中途再交一单可支援。队伍归来后领取火种、修炉、锻造，再在铁匠处通过热锻检验交货结章。
+
+**商人路线**　到栖火村水井东南找行商，按 F 或 V 打开手册。Enter 领寄售练习，A/D 调报价，Enter 成交、回报并接单。按 C 可在订单与货铺之间切换。来料单确认报价后按 Enter 委托加工，带物资到村西公会使者旁按 V，再用 W/S 切到商人页，按 Enter 配送。首单即可备货，派队后再交一单可支援。领火、点炉、锻造后可在铁匠处热锻验收，无需另学职业。重建后可继续接工具订单。
 
 **铁匠路线**　向村西公会使者按 F 接委托，找村东铁匠按 F 打听炉火。铁匠旁按 V、Enter 拜师，A/D 调整皮带长度，Enter 裁切、回报、接单。交付一单巡卫护甲后回使者处按 F、Enter 派队。旧档已交的订单也算。可按 Esc 继续经营、再交一单修甲支援，或在远征面板按 R 休息至归队。按 Enter 取火种，再找铁匠按 F 点炉、锻造焰心石、开始热锻。A/D 调温，Enter 检验三道工序，最后按 Enter 交货。
 
-**百业手册**　靠近导师按 V 打开手册，W/S 翻页，X 切换已学专精，V 或 Esc 关闭。导师提供练习材料，两门职业都可先于主线入行。公会使者南侧有冒险者练习木靶。铜币可累计，商店尚未开放。
+**百业手册**　靠近导师按 V 打开手册，W/S 翻页，X 切换已学专精，V 或 Esc 关闭。导师提供练习材料，十门职业都可先于主线入行。公会使者南侧有冒险者练习木靶。
 
 完成主线后，回栖火村找公会使者按 F，选择「石道清剿」或「王座追猎」。用 W/S 或方向键上下选择，Enter 接取、换单或交付，Esc 返回。先后顺序自由，换单保留进度。每份悬赏只能交付一次，依次晋升铜章、银章。
 
@@ -23,7 +29,7 @@
 
 游戏自动保存到 `%USERPROFILE%\AppData\LocalLow\Ember Workshop\EmberRealm\journey.json`，上一个有效版本为 `journey.json.bak`。再次打开会从所在区域安全点继续。想重玩时先退出，将这两个文件一起移入单独的备份目录。编辑器试玩使用项目下的 `Logs/EditorSave`，自动验证另用隔离目录。
 
-可以继续 v0.4.0 至 v0.6.0 旅程。首次保存会升级到格式 v4，旧游戏无法读取新格式。若计划回到旧版，启动前请单独备份主档与备份档。
+可以继续 v0.4.0 至 v0.9.0 旅程。首次保存会升级到格式 v7。若计划回到旧版，启动前请单独备份主档与备份档。
 
 ## 工程
 
@@ -50,6 +56,9 @@ if ($game.ExitCode -ne 0) { throw '检查 Logs/trial.log' }
 - 增加 `-guildCheck` 自动清场、完成主线并挑战两份悬赏。剑和弓先交付哨所，法杖加 `-staff` 先交付地牢。需留出约三分钟，截图和分段快照需要图形模式。
 - 单独用 `-emberCheck -tradeCheck` 跑双职业试玩。图形模式会写入练习、接单、首段裁切、完工、领取与双职业收入快照。给下面的脚本追加 `-TradeSnapshots '职业快照目录'` 可核对职业重启与异常存档。主线快照也可使用 v0.5.0 的 v2 样本做升级回归。
 - 用 `-emberCheck -expeditionCheck` 跑铁匠零战斗路线。追加 `-noSupport` 验证基础报酬，追加 `-naturalReturn` 等待实际归队。另用 `-emberCheck -heroFirst` 与 `-emberCheck -guildFirst` 测试两条路线交汇。给读档脚本追加 `-ExpeditionSnapshots '有支援的铁匠快照目录'` 复验派遣、归队、领火、热锻、结章和损坏保护。
+- 用 `-emberCheck -merchantCheck` 跑零本金寄售、交易、配送和结章，另用 `-emberCheck -merchantFocusCheck` 验证修甲节料和配送折扣。图形模式生成快照，可传给读档脚本的 `-MerchantSnapshots` 和 `-MerchantFocusSnapshots`。
+- 用 `-emberCheck -gatherCheck` 跑猎人新档，追加 `-miner`、`-woodcutter` 或 `-fisher` 分别跑其余三职。图形模式生成的目录可传给 `-GatherSnapshots`，并用 `-GatherCareer` 指定对应职业。
+- 在 `-emberCheck -gatherCheck` 后追加 `-farmer`、`-cook` 或 `-alchemist` 可复验三条生产路线。农夫的图形模式快照另含生长中及成熟待收两种存档。
 - 要验证跨进程读档，从上述图形试玩日志的 `TRIAL SAVE` 找到 journey.json 所在目录，执行 `& ./Tools/Verify-Saves.ps1 -Player 'Builds/EmberRealm/EmberRealm.exe' -Snapshots '快照目录'`。脚本只向新建的 Logs/reload-* 目录写入测试数据。基础路线有 14 项，含悬赏快照有 25 项。可再传入 `-LegacySnapshots 'v0.4.0 快照目录'` 检查三份旧档的升级。
 - `Tools/build_art.py` 和 `Ember.Editor.Outpost.Assemble` 仅用于完整再生成。前者写入同名 Blender 和 FBX 资产，后者会重建场景。先保留手工修改，建议只在测试副本中使用。
 - 如需在测试副本重新生成第三阶段模型，可执行 `& 'E:\blender-5.3.1-windows-x64\blender.exe' -b --factory-startup --python-exit-code 1 --python Tools/build_art.py -- --phase3`。用 `Ember.Editor.Outpost.BuildJourney` 重新装配村庄、哨所出入口和地牢，会覆盖 `ColdEmber.prefab`，不会重建哨所场景。

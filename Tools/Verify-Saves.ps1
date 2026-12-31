@@ -4,7 +4,11 @@ param(
     [Parameter(Mandatory)][string]$Snapshots,
     [string]$LegacySnapshots,
     [string]$TradeSnapshots,
-    [string]$ExpeditionSnapshots
+    [string]$ExpeditionSnapshots,
+    [string]$MerchantSnapshots,
+    [string]$MerchantFocusSnapshots,
+    [string]$GatherSnapshots,
+    [ValidateSet('hunter','miner','woodcutter','fisher','farmer','cook','alchemist')][string]$GatherCareer = 'hunter'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -12,6 +16,21 @@ $exe = (Resolve-Path -LiteralPath $Player).Path
 $source = (Resolve-Path -LiteralPath $Snapshots).Path
 $root = Join-Path $PSScriptRoot "..\Logs\reload-$(Get-Date -Format 'yyyyMMdd-HHmmss-fffffff')"
 Write-Output "Logs: $root"
+
+function Remove-MerchantFields($Trades) {
+    foreach ($added in 'merchant','leather','marketCost') { $Trades.PSObject.Properties.Remove($added) }
+    $Trades.smith.PSObject.Properties.Remove('toolsOrder')
+    $Trades.adventurer.PSObject.Properties.Remove('toolsOrder')
+}
+
+function Remove-NewTradeFields($Trades, [int]$Version) {
+    if ($Version -lt 6) { $Trades.PSObject.Properties.Remove('gathering') }
+    if ($Version -lt 5) { Remove-MerchantFields $Trades }
+    if ($Version -lt 7) {
+        $Trades.PSObject.Properties.Remove('cropReadyMs')
+        if ($Version -eq 6) { $Trades.gathering = @($Trades.gathering | Select-Object -First 4) }
+    }
+}
 
 function Test-AdventureReload([string]$Case, [string]$Stage, [string]$Fault, [string]$Snapshot = $Stage) {
     $work = Join-Path $root $Case
@@ -21,6 +40,9 @@ function Test-AdventureReload([string]$Case, [string]$Stage, [string]$Fault, [st
     $legacy = $Case.StartsWith('Legacy')
     $folderIn = if ($legacy) { (Resolve-Path -LiteralPath $LegacySnapshots).Path }
         elseif ($Case.StartsWith('Mission')) { (Resolve-Path -LiteralPath $ExpeditionSnapshots).Path }
+        elseif ($Case.StartsWith('MerchantFocus')) { (Resolve-Path -LiteralPath $MerchantFocusSnapshots).Path }
+        elseif ($Case.StartsWith('Merchant')) { (Resolve-Path -LiteralPath $MerchantSnapshots).Path }
+        elseif ($Case.StartsWith('Gather')) { (Resolve-Path -LiteralPath $GatherSnapshots).Path }
         elseif ($Stage -eq 'Offer') { (Resolve-Path -LiteralPath $TradeSnapshots).Path }
         else { $source }
     $expected = [IO.File]::ReadAllText((Join-Path $folderIn "$Snapshot.json"))
@@ -29,6 +51,13 @@ function Test-AdventureReload([string]$Case, [string]$Stage, [string]$Fault, [st
     $flags = '-batchmode -emberCheck -resumeCheck'
     if ($Case -eq 'TradeRedeem') { $flags += ' -tradeRedeem' }
     if ($Case -eq 'MissionRedeem') { $flags += ' -missionRedeem' }
+    if ($Case -eq 'MerchantRedeem') { $flags += ' -merchantRedeem' }
+    if ($Case -eq 'MerchantFocusRedeem') { $flags += ' -merchantFocusRedeem' }
+    if ($Case -eq 'GatherRedeem') { $flags += " -gatherRedeem -$GatherCareer" }
+    if ($Case -in 'GatherCropGrowing','GatherCropRipe') {
+        $flags += ' -cropResume -farmer'
+        if ($Case -eq 'GatherCropRipe') { $flags += ' -cropRipe' }
+    }
     if ($Fault -eq 'blocked') {
         New-Item -ItemType Directory -Path "$file.tmp" | Out-Null
         $flags += ' -blockedSave'
@@ -71,6 +100,19 @@ function Test-AdventureReload([string]$Case, [string]$Stage, [string]$Fault, [st
             $content = $expected.Replace('"inspection": 1','"inspection": 4')
         } elseif ($Fault -eq 'prematureEnd') {
             $content = $expected.Replace('"smithEnding": false','"smithEnding": true')
+        } elseif ($Fault -eq 'freeStock') {
+            $content = $expected.Replace('"marketCost": 8','"marketCost": 0')
+        } elseif ($Fault -eq 'wrongCareer') {
+            $content = $expected.Replace('"trade": 4','"trade": 5')
+        } elseif ($Fault -eq 'futurePlanting') {
+            $original.trades.cropReadyMs += 20000
+            $content = $original | ConvertTo-Json -Depth 8
+        } elseif ($Fault -eq 'cropAfterPacking') {
+            $original.trades.cropReadyMs = 20000
+            $content = $original | ConvertTo-Json -Depth 8
+        } elseif ($Fault -eq 'missingGathering') {
+            $original.trades.PSObject.Properties.Remove('gathering')
+            $content = $original | ConvertTo-Json -Depth 8
         } else {
             $content = '{'
             [IO.File]::WriteAllText("$file.bak",'{')
@@ -89,10 +131,11 @@ function Test-AdventureReload([string]$Case, [string]$Stage, [string]$Fault, [st
         if (!(Select-String -LiteralPath $log -Pattern "^RESUME $Stage " -Quiet)) { throw "Wrong stage: $Case" }
         # A refresh or payment writes another snapshot after the first round trip.
         $payment = $Case.StartsWith('Ready')
-        $copy = if ($payment -or $Case -in 'TradeRedeem','MissionRedeem' -or ($Stage -eq 'Complete' -and $original.area -ne 'Village')) { "$file.bak" } else { $file }
+        $copy = if ($payment -or $Case -in 'TradeRedeem','MissionRedeem','MerchantRedeem','GatherRedeem','GatherCropGrowing','GatherCropRipe' -or ($Stage -eq 'Complete' -and $original.area -ne 'Village')) { "$file.bak" } else { $file }
         if ($Case -eq 'TradeRedeem') {
             $reference = [IO.File]::ReadAllText((Join-Path $folderIn 'HandedIn.json')) | ConvertFrom-Json
             $paid = [IO.File]::ReadAllText($file) | ConvertFrom-Json
+            Remove-NewTradeFields $paid.trades $reference.version
             if (!(Select-String -LiteralPath $log -Pattern '^TRIAL OK trade payment after reload' -Quiet) -or
                 ($paid.trades | ConvertTo-Json -Depth 8) -cne ($reference.trades | ConvertTo-Json -Depth 8)) {
                 throw 'Trade payout differs across restart'
@@ -107,11 +150,47 @@ function Test-AdventureReload([string]$Case, [string]$Stage, [string]$Fault, [st
         if ($payment -and !(Select-String -LiteralPath $log -Pattern '^TRIAL OK payment after reload' -Quiet)) {
             throw "Missing payment after reload: $Case"
         }
+        if ($Case -eq 'MerchantRedeem') {
+            $reference = [IO.File]::ReadAllText((Join-Path $folderIn 'MerchantPaid.json')) | ConvertFrom-Json
+            $paid = [IO.File]::ReadAllText($file) | ConvertFrom-Json
+            Remove-NewTradeFields $paid.trades $reference.version
+            if (!(Select-String -LiteralPath $log -Pattern '^TRIAL OK merchant payment after reload' -Quiet) -or
+                ($paid.trades | ConvertTo-Json -Depth 8) -cne ($reference.trades | ConvertTo-Json -Depth 8)) {
+                throw 'Merchant payout differs across restart'
+            }
+        }
+        if ($Case -eq 'GatherRedeem' -and !(Select-String -LiteralPath $log -Pattern '^TRIAL OK gathering payment after reload' -Quiet)) {
+            throw 'Gathering payout differs across restart'
+        }
+        if ($Case -in 'GatherCropGrowing','GatherCropRipe') {
+            $harvest = [IO.File]::ReadAllText($file) | ConvertFrom-Json
+            if ($harvest.trades.cropReadyMs -ne 0 -or $harvest.trades.gathering[4].steps -ne 1) {
+                throw "Crop harvest differs across restart: $Case"
+            }
+        }
+        if ($Case -eq 'MerchantFocusRedeem') {
+            if (!(Select-String -LiteralPath $log -Pattern '^TRIAL OK next order uses shipping discount after reload' -Quiet)) {
+                throw 'Merchant focus payout differs across restart'
+            }
+            Write-Output "RELOAD OK $Case"
+            return
+        }
         $actual = [IO.File]::ReadAllText($copy)
-        if ($original.version -lt 4) {
+        if ($original.version -lt 7) {
             $migrated = $actual | ConvertFrom-Json
-            if ($migrated.version -ne 4 -or !$migrated.mission -or $migrated.mission.state -ne 0 -or
-                $migrated.mission.kingSlain -ne ($original.ember -in 'held','spent') -or $migrated.mission.smithEnding) {
+            $firstNewCareer = if ($original.version -eq 6) { 8 } else { 4 }
+            if ($migrated.version -ne 7 -or $migrated.trades.cropReadyMs -ne 0 -or
+                ($migrated.trades.gathering.trade -join ',') -ne '4,5,6,7,8,9,10' -or
+                @($migrated.trades.gathering | Where-Object { $_.trade -ge $firstNewCareer -and
+                    ($_.stage -ne 0 -or $_.paid -ne 0 -or $_.steps -ne 0) }).Count) {
+                throw "Bad gathering migration: $Case"
+            }
+            if ($original.version -lt 5 -and (!$migrated.trades.merchant -or $migrated.trades.merchant.trade -ne 3 -or
+                $migrated.trades.merchant.stage -ne 0 -or $migrated.trades.leather -ne 0 -or $migrated.trades.marketCost -ne 0)) {
+                throw "Bad merchant migration: $Case"
+            }
+            if ($original.version -lt 4 -and (!$migrated.mission -or $migrated.mission.state -ne 0 -or
+                $migrated.mission.kingSlain -ne ($original.ember -in 'held','spent') -or $migrated.mission.smithEnding)) {
                 throw "Bad expedition migration: $Case"
             }
             if ($original.version -lt 3 -and (!$migrated.trades -or $migrated.trades.active -ne 0 -or
@@ -122,6 +201,7 @@ function Test-AdventureReload([string]$Case, [string]$Stage, [string]$Fault, [st
                 $migrated.marked.Count -ne 0 -or $migrated.delivered.Count -ne 0)) { throw "Bad guild migration: $Case" }
             foreach ($key in $original.PSObject.Properties.Name) {
                 if ($key -eq 'version') { continue }
+                if ($key -eq 'trades') { Remove-NewTradeFields $migrated.trades $original.version }
                 if ((ConvertTo-Json -InputObject $original.$key -Depth 8) -cne (ConvertTo-Json -InputObject $migrated.$key -Depth 8)) {
                     throw "Migration changed $key in $Case"
                 }
@@ -178,4 +258,32 @@ if ($ExpeditionSnapshots) {
     Test-AdventureReload 'MissionDuplicate' 'AtGuild' 'doubleEmber' 'Home'
     Test-AdventureReload 'MissionInvalidHeat' 'Forged' 'badHeat' 'Heated'
     Test-AdventureReload 'MissionPremature' 'Forged' 'prematureEnd' 'Inspected'
+}
+if ($MerchantSnapshots) {
+    Test-AdventureReload 'MerchantPacked' 'Offer' '' 'MerchantPacked'
+    Test-AdventureReload 'MerchantRedeem' 'Offer' '' 'MerchantPacked'
+    Test-AdventureReload 'MerchantPaid' 'Offer' '' 'MerchantPaid'
+    Test-AdventureReload 'MerchantAway' 'Ready' '' 'MerchantAway'
+    Test-AdventureReload 'MerchantEnd' 'Complete' '' 'MerchantEnd'
+    Test-AdventureReload 'MerchantStock' 'Offer' 'freeStock' 'MerchantPacked'
+    Test-AdventureReload 'MerchantBackup' 'Offer' 'backup' 'MerchantPacked'
+}
+if ($MerchantFocusSnapshots) {
+    Test-AdventureReload 'MerchantFocus' 'Offer' '' 'MerchantFocus'
+    Test-AdventureReload 'MerchantFocusRedeem' 'Offer' '' 'MerchantFocus'
+}
+if ($GatherSnapshots) {
+    Test-AdventureReload 'GatherHalf' 'Offer' '' 'GatherHalf'
+    Test-AdventureReload 'GatherPacked' 'Offer' '' 'GatherPacked'
+    Test-AdventureReload 'GatherRedeem' 'Offer' '' 'GatherPacked'
+    Test-AdventureReload 'GatherAway' 'Ready' '' 'GatherAway'
+    Test-AdventureReload 'GatherEnd' 'Complete' '' 'GatherEnd'
+    Test-AdventureReload 'GatherWrongCareer' 'Offer' 'wrongCareer' 'GatherPacked'
+    Test-AdventureReload 'GatherMissing' 'Offer' 'missingGathering' 'GatherPacked'
+    if ($GatherCareer -eq 'farmer') {
+        Test-AdventureReload 'GatherCropGrowing' 'Offer' '' 'CropGrowing'
+        Test-AdventureReload 'GatherCropRipe' 'Offer' '' 'CropReady'
+        Test-AdventureReload 'GatherCropFuture' 'Offer' 'futurePlanting' 'CropGrowing'
+        Test-AdventureReload 'GatherCropAfterPacking' 'Offer' 'cropAfterPacking' 'GatherPacked'
+    }
 }

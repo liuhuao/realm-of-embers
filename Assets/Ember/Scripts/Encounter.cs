@@ -29,7 +29,7 @@ namespace Ember
         internal bool AtCommission { get; private set; }
         internal int Heat { get; private set; }
         internal bool WrongHeat { get; private set; }
-        internal int Coins => Trades.Coins+Quest.Mission.Earned;
+        internal long Coins => Trades.Income+Quest.Mission.Earned-Trades.marketCost;
         public int Selected { get; private set; }
         public TrialRecord Record { get; internal set; } = new();
         internal AdventureSave Save { get; private set; }
@@ -106,7 +106,8 @@ namespace Ember
                 if (AtCommission) CommissionInput(cut,key.enterKey.wasPressedThisFrame,
                     key.rKey.wasPressedThisFrame,key.escapeKey.wasPressedThisFrame);
                 else TradeInput(step,cut,key.xKey.wasPressedThisFrame,key.enterKey.wasPressedThisFrame,
-                    key.vKey.wasPressedThisFrame || key.escapeKey.wasPressedThisFrame);
+                    key.vKey.wasPressedThisFrame || key.escapeKey.wasPressedThisFrame,
+                    key.cKey.wasPressedThisFrame,key.rKey.wasPressedThisFrame);
                 return;
             }
             if (key.vKey.wasPressedThisFrame && !Paused && !Browsing && !AtBoard && player.Alive)
@@ -141,7 +142,7 @@ namespace Ember
             }
             if (!Application.isFocused && !Application.isBatchMode) return;
             if (key.fKey.wasPressedThisFrame) Interact();
-            if (AtBoard || AtCommission) return;
+            if (AtBoard || AtTrades || AtCommission) return;
             int skill = mouse.rightButton.wasPressedThisFrame ? 1 : key.cKey.wasPressedThisFrame ? 2 : 0;
             float turn = (key.eKey.isPressed ? 1 : 0) - (key.qKey.isPressed ? 1 : 0);
             cameraRig.Orbit(mouse.middleButton.isPressed ? mouse.delta.ReadValue().x*.23f : turn*108*Time.deltaTime,

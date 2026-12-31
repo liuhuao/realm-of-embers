@@ -8,8 +8,8 @@ namespace Ember
     public sealed partial class Hud
     {
         Image tradesPanel, tradeAction;
-        readonly Image[] tradeCards=new Image[2], stripes=new Image[2];
-        readonly TextMeshProUGUI[] skillLines=new TextMeshProUGUI[2], jobLines=new TextMeshProUGUI[2];
+        readonly Image[] tradeCards=new Image[TradeBook.Count], stripes=new Image[TradeBook.Count];
+        readonly TextMeshProUGUI[] skillLines=new TextMeshProUGUI[TradeBook.Count], jobLines=new TextMeshProUGUI[TradeBook.Count];
         TextMeshProUGUI purse, tradeTitle, tradeState, tradeBody, tradeKey, tradeNote, focusLine, focusEffect;
         bool tradeDirty=true;
 
@@ -26,23 +26,16 @@ namespace Ember
             Label(page,mid,-162,218,230,30,"栖火村   /   导师名册",16,amber,left);
             purse=Label(page,mid,226,218,414,40,"",19,amber,right);
             Box(page,mid,0,174,864,1,Hex("426069"));
-            for (int i=0;i<2;i++)
+            for (int i=0;i<tradeCards.Length;i++)
             {
-                tradeCards[i]=Box(page,mid,-293,83-146*i,282,130,ink);
+                tradeCards[i]=Box(page,mid,-293,150-32*i,282,29,ink);
                 var card=tradeCards[i].transform;
-                stripes[i]=Box(card,mid,-139,0,4,130,amber);
-                var mark=Box(card,mid,-91,2,48,48,amber);
-                mark.rectTransform.localRotation=Quaternion.Euler(0,0,45);
-                Box(mark.transform,mid,0,0,44,44,Hex("0e3540"));
-                var handle=Box(card,mid,-91,0,5,38,amber);
-                handle.rectTransform.localRotation=Quaternion.Euler(0,0,-32);
-                Box(handle.transform,mid,0,i==0 ? 6 : 13,i==0 ? 7 : 29,i==0 ? 30 : 13,ivory);
-                Box(handle.transform,mid,0,i==0 ? -7 : -14,i==0 ? 22 : 9,4,amber);
-                Label(card,mid,40,32,158,38,i==0 ? "冒险者" : "铁匠",24,ivory,left);
-                skillLines[i]=Label(card,mid,41,0,160,25,"",16,pale,left);
-                jobLines[i]=Label(card,mid,41,-32,160,26,"",16,sea,left);
+                stripes[i]=Box(card,mid,-139,0,4,29,amber);
+                Label(card,mid,-84,0,78,34,game.Trades.Page(i).Title,19,ivory,left);
+                skillLines[i]=Label(card,mid,6,0,95,32,"",14,pale,left);
+                jobLines[i]=Label(card,mid,83,0,92,32,"",14,sea,right);
             }
-            Label(page,mid,-292,-156,282,32,"W / S    切换职业",16,pale);
+            Label(page,mid,-292,-171,282,32,"W / S    切换职业",16,pale);
             var detail=Box(page,mid,154,11,560,274,Hex("13313b")).transform;
             tradeTitle=Label(detail,mid,-51,94,402,42,"",25,ivory,left);
             tradeState=Label(detail,mid,176,94,150,32,"",16,sea,right);
@@ -74,18 +67,28 @@ namespace Ember
             var job=game.Page;
             var mission=game.Quest.Mission;
             purse.text=$"{mission.Clock}      专精  ·  {book.Focus}      铜币  {game.Coins}";
-            for (int i=0;i<2;i++)
+            for (int i=0;i<tradeCards.Length;i++)
             {
-                var career=i==0 ? book.adventurer : book.smith;
+                var career=book.Page(i);
                 bool selected=career==job;
                 stripes[i].enabled=selected;
                 tradeCards[i].color=selected ? Hex("20505a") : Hex("112e38");
-                skillLines[i].text=career.Learned ? $"{career.Rank}  ·  熟练 {career.Skill}" : "导师  ·  "+career.Mentor;
-                jobLines[i].text=career.Progress+(career.stage==Stage.Qualified ? $"   /   {career.paid} 单" : "");
+                skillLines[i].text=career.Learned ? $"{career.Rank} · {career.Skill}" : career.Mentor;
+                jobLines[i].text=career.Progress;
                 jobLines[i].color=selected ? amber : sea;
             }
             tradeTitle.text=job.Learned ? job.Order : job.Lesson;
             tradeState.text=job.Progress;
+            if (job.Gathers)
+            {
+                DrawGathering(book,job,mission);
+                return;
+            }
+            if (job.Merchant)
+            {
+                DrawMerchant(book,job,mission);
+                return;
+            }
             var smith=job.Smith;
             string guide=smith ? "村东铁匠旁" : "村西公会使者旁";
             bool canAct=game.BesideMentor;
@@ -110,9 +113,8 @@ namespace Ember
                     break;
                 case Stage.Delivery:
                     tradeBody.text=(smith ? "护甲已修好   ·   皮带用量 "+(job.used==TradeBook.Trade.Smith ? "5 / 6 格" : "6 / 6 格") : "南门演练完成   ·   命中与闪避均已达标")+
-                        $"\n基础报酬 {job.Fee} 铜币    熟练度 +15\n"+
-                        (job.used==TradeBook.Trade.Smith ? "已用巧修   /   余料折价 +6 铜币" :
-                         job.Extra(book.active)>0 ? "护运奖励   /   +4 铜币" : "本单无额外加成");
+                        $"\n{(smith ? "净酬" : "基础报酬")} {job.Fee} 铜币{(smith ? "（已扣运费 4）" : "")}    熟练度 +15\n"+
+                        job.Benefit(book.active);
                     key=$"Enter    交付并领取 {job.Fee+job.Extra(book.active)} 铜币";
                     break;
                 default:
@@ -144,5 +146,141 @@ namespace Ember
                     "远征护甲已备好   ·   找公会使者按 F 派遣" : "交付一单修甲后可找公会使者派遣远征" :
                 job.Learned ? "每笔订单限一种专精   ·   切换保留熟练度" : "自由兼修   ·   拜师不影响主线进度";
         }
+
+        void DrawGathering(TradeBook book,TradeBook.Career job,Expedition mission)
+        {
+            var work=job.Work;
+            string location=Gathering.Directions(Gathering.Index(job.trade))+"的"+work.Site;
+            bool canAct=job.Practicing ? game.BesideWork : game.BesideMentor;
+            string key;
+            switch (job.stage)
+            {
+                case Stage.New:
+                    tradeBody.text=job.Produces ?
+                        $"向公会使者免费领来料，去{location}。\n做出 1 份{work.Product}，再回公会报到。\n零本金   ·   无需学习其他职业" :
+                        $"向公会使者领借用工具，去{location}。\n完成 1 次{work.Action}，再回公会报到。\n无需铜币   ·   无需出村";
+                    key=job.Produces ? "Enter    领取练习与来料" : "Enter    领取工具和练习";
+                    break;
+                case Stage.Report:
+                    tradeBody.text=$"已取得{work.Product}，向公会使者回报。\n熟练度 +10   ·   解锁{work.Specialty}和补给订单";
+                    key="Enter    完成入门练习";
+                    break;
+                case Stage.Qualified:
+                    tradeBody.text=job.Produces ?
+                        $"公会供给 2 份来料，在{location}开工。\n报酬 {job.Fee} 铜币   ·   熟练度 +15\n已交付 {job.paid} 单" :
+                        $"到{location}采集 2 份{work.Product}。\n报酬 {job.Fee} 铜币   ·   熟练度 +15\n已交付 {job.paid} 单";
+                    key=job.Produces ? "Enter    接单并领取来料" : "Enter    接取采集订单";
+                    break;
+                case Stage.Delivery:
+                    tradeBody.text=$"{work.Product}已备齐   ·   {job.steps} / {job.Goal} 份\n回公会使者处交付。";
+                    key=$"Enter    交付并领取 {job.Fee+job.Extra(book.active)} 铜币";
+                    break;
+                default:
+                    if (job.Produces)
+                    {
+                        long ready=book.cropReadyMs;
+                        string stock=$"{work.Product} {job.steps} / {job.Goal}   ·   {(job.Farms ? "谷种" : "来料")} {job.Materials(ready)} 份";
+                        if (job.Farms && ready!=0)
+                        {
+                            bool mature=mission.elapsedMs>=ready;
+                            tradeBody.text=mature ? $"{stock}\n谷物已经成熟，可以收获。" :
+                                $"{stock}\n谷物生长中，约 {(ready-mission.elapsedMs+999)/1000} 分钟后成熟。\n可以休息或离开苗圃继续经营。";
+                            key=mature ? "Enter    收获" : "R    休息至成熟";
+                        }
+                        else
+                        {
+                            tradeBody.text=$"{stock}\n{work.Clue}\n当前选择   /   {work.Sign(job,game.CutLength)}";
+                            key=$"A / D    选择方案          Enter    {work.Action}";
+                        }
+                        break;
+                    }
+                    tradeBody.text=$"{work.Clue}\n{work.Product}   {job.steps} / {job.Goal}      观察：{work.Sign(job,game.CutLength)}\n线索   {game.CutLength} / 3";
+                    key=$"A / D    查看线索          Enter    {work.Action}";
+                    break;
+            }
+            tradeKey.text=canAct ? key : job.Practicing ? "前往"+location+"，按 F 开工" : "到村西公会使者旁按 V";
+            tradeAction.color=canAct ? amber : Hex("20454d");
+            tradeKey.color=canAct ? ink : ivory;
+            focusLine.text=work.Specialty+"   /   "+(!job.Learned ? "待解锁" : book.active==job.trade ? "已启用" : "X 启用");
+            focusEffect.text="本职业交付   ·   专精加收 4 铜币";
+            tradeNote.text=game.TradeMessage!="" ? game.TradeMessage :
+                mission.Away && !mission.supported ? "再交一份订单可支援远征   ·   提前 1 小时归队" :
+                job.trade==TradeBook.Trade.Hunter && job.Practicing && game.Quest.Progress>=Journey.Stage.Ready ?
+                    "也可走哨所篝火东侧南岔猎径，标记计入同一份委托" :
+                    job.paid>0 ? "补给已送达，可继续接单" : "交付一单可为公会远征备货";
+        }
+
+        void DrawMerchant(TradeBook book,TradeBook.Career job,Expedition mission)
+        {
+            if (game.AtMarket)
+            {
+                tradeTitle.text="行商货铺";
+                tradeState.text="基础材料";
+                tradeBody.text=$"皮料库存 {book.leather} / {TradeBook.StockLimit}\n"+
+                    $"买入 {TradeBook.BuyPrice} 铜币 / 份   ·   卖出 {TradeBook.SellPrice} 铜币 / 份\n"+
+                    $"当前选择   /   {(game.Buying ? "买入一份" : "卖出一份")}";
+                tradeKey.text="A 买入 / D 卖出     Enter 成交     C 返回订单";
+                tradeAction.color=amber;
+                tradeKey.color=ink;
+                focusLine.text="";
+                focusEffect.text="";
+                tradeNote.text=game.TradeMessage;
+                return;
+            }
+            if (job.Learned)
+                tradeTitle.text=(job.stage==Stage.Qualified ? game.Quest.Rebuilt : job.toolsOrder) ?
+                    "工坊工具配送" : "巡卫防护用品配送";
+            string key;
+            switch (job.stage)
+            {
+                case Stage.New:
+                    tradeBody.text="井东南的行商可以教你替村民寄售。\n先替村民卖一只旧行囊，售出后领 8 铜币佣金。\n无需垫款，主线未接也可入行。";
+                    key="Enter    拜师并领取寄售品";
+                    break;
+                case Stage.Report:
+                    tradeBody.text="旧行囊已售出，向行商回报。\n领取 8 铜币佣金   ·   熟练度 +10\n解锁配送专精与巡卫物资订单。";
+                    key="Enter    回报并结算寄售";
+                    break;
+                case Stage.Qualified:
+                    tradeBody.text="商队每单供 3 份来料，无需垫款。\n报价后委托加工，去公会使者处送货。\n净酬 20 铜币（已扣运费 4）   ·   熟练度 +15";
+                    key="Enter    接单并领料";
+                    break;
+                case Stage.Delivery:
+                    tradeBody.text=$"整箱物资已打包   ·   用料 {(job.used==TradeBook.Trade.Smith ? "2 / 3" : "3 / 3")} 份\n"+
+                        $"净酬 {job.Fee} 铜币（已扣运费 4）   ·   熟练度 +15\n"+job.Benefit(book.active);
+                    key=$"Enter    配送并领取 {job.Fee+job.Extra(book.active)} 铜币";
+                    break;
+                default:
+                    if (job.steps==0)
+                    {
+                        string terms=job.stage==Stage.Training ? "货主底价与买家上限" : "公会本批采购价";
+                        tradeBody.text=$"{terms}   /   {QuotePrice(job.Quote)} 铜币\n"+
+                            $"你的报价   /   {QuotePrice(game.CutLength)} 铜币\n"+
+                            (job.stage==Stage.Training ? "货款归货主，你领取 8 铜币佣金。" : "采购款含来料与加工成本，按净酬结算。");
+                        key="A / D    调整报价          Enter    确认报价";
+                    }
+                    else
+                    {
+                        tradeBody.text="报价已确认   ·   来料 3 份\n"+
+                            (book.active==TradeBook.Trade.Smith ? "巧修启用   /   用 2 份来料加工，余料折价。" : "用 3 份来料加工，打包为一箱巡卫物资。")+
+                            "\n加工完成后可配送。";
+                        key="Enter    委托加工并装箱";
+                    }
+                    break;
+            }
+            bool canAct=game.BesideMentor;
+            tradeKey.text=canAct ? key : job.stage==Stage.Delivery ?
+                "到公会使者旁打开手册，切到商人页配送" : "请到水井东南的行商旁按 V";
+            tradeAction.color=canAct ? amber : Hex("20454d");
+            tradeKey.color=canAct ? Hex("102630") : ivory;
+            focusLine.text="配送   /   "+(!job.Learned ? "待解锁" : book.active==job.trade ? "已启用" : "X 启用");
+            focusEffect.text=game.AtMerchant ? "C 货铺"+(job.stage==Stage.Working ? "    R 撤回订单" : "") :
+                "拼车免 4 铜币运费   ·   每单限一种专精";
+            tradeNote.text=game.TradeMessage!="" ? game.TradeMessage :
+                mission.Away && !mission.supported ? "配送一箱物资可支援远征   ·   提前 1 小时归队" :
+                job.paid>0 ? "已为远征备货   ·   商队会为下一单继续供料" : "交付一单可为远征备货";
+        }
+
+        static int QuotePrice(int option) => 28+option*4;
     }
 }

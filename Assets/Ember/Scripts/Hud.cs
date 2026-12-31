@@ -28,7 +28,7 @@ namespace Ember
         };
         readonly Image[] pips = new Image[2];
         TextMeshProUGUI vital, prompt, quest, chapter, region, toast, defeat, menu, rank, warning;
-        readonly TextMeshProUGUI[] landmarks=new TextMeshProUGUI[4];
+        readonly TextMeshProUGUI[] landmarks=new TextMeshProUGUI[5+Gathering.Sites.Length];
         Image noticePanel, interaction, playerMark;
         Image[] tellPlates;
         Image[] bars, fills;
@@ -314,7 +314,7 @@ namespace Ember
                 "沉炉地牢   ·   击杀守军恢复生命" : "林间哨所   ·   右侧林缘可绕行";
             var mission=trip.Mission;
             if (mission.Away)
-                region.text=trip.InVillage ? mission.supported ? "支援已送达   ·   可找使者休息" : "可继续修甲支援或找使者休息" :
+                region.text=trip.InVillage ? mission.supported ? "支援已送达   ·   可找使者休息" : "交付补给可支援远征   ·   可找使者休息" :
                     $"远征中   ·   预计归队  {mission.Arrival}";
             if (trip.Progress==Journey.Stage.AtGuild) chapter.text="冷炉余光     /     公会保管";
             if (trip.Progress==Journey.Stage.Complete)
@@ -352,6 +352,7 @@ namespace Ember
                     trip.Progress==Journey.Stage.Complete ? "公会使者  ·  悬赏" : "公会使者",2.46f);
                 Sign(1,trip.smith,trip.Rebuilt ? "铁匠  ·  开炉" : trip.HasEmber ? "铁匠  ·  修复" : "铁匠  ·  冷炉",2.27f);
                 Sign(2,trip.departure,"林间哨所",2.12f);
+                Sign(4,trip.merchant,"行商  ·  寄售",2.32f);
             }
             else
             {
@@ -360,14 +361,29 @@ namespace Ember
                     landmarks[1].transform.parent.gameObject.SetActive(false);
                 else Sign(1,trip.InVault ? trip.homeGate : trip.vaultGate,trip.InVault ? "回到栖火村" : "沉炉地牢",2.3f);
                 landmarks[2].transform.parent.gameObject.SetActive(false);
+                landmarks[4].transform.parent.gameObject.SetActive(false);
+            }
+            var spot=trip.Nearby(game.player.Position);
+            for (int i=0;i<trip.Worksites.Length;i++)
+            {
+                var site=i==0 && trip.Region==Journey.Area.Woods ? trip.HunterBranch : trip.Worksites[i];
+                var job=game.Trades.gathering[i];
+                if ((trip.InVillage || site==trip.HunterBranch) && (spot==site || job.Practicing))
+                {
+                    string label=i==0 && job.Practicing ? $"猎径标记  {job.steps}/{job.Goal}" : site.name;
+                    if (job.Farms && game.Trades.cropReadyMs!=0)
+                        label=trip.Mission.elapsedMs>=game.Trades.cropReadyMs ? "苗圃  ·  可收获" : "苗圃  ·  生长中";
+                    Sign(i+5,site,label,1.55f);
+                }
+                else landmarks[i+5].transform.parent.gameObject.SetActive(false);
             }
             var drop=game.Bag.Nearby;
-            var spot=trip.Nearby(game.player.Position);
             interaction.gameObject.SetActive(game.player.Alive && (drop!=null || spot || game.CloseToFire));
             prompt.text=drop!=null ? "[ F ]   拾取 "+drop.Name : spot ? "[ F ]   "+trip.Prompt(spot,game.Elite.Alive) :
                 game.CloseToFire ? "[ R ]   篝火重燃   ·   刷新本区敌人" : "";
             if (trip.InVillage && (spot==trip.envoy || spot==trip.smith))
-                prompt.text+=spot==trip.envoy ? "      [ V ] 冒险者" : "      [ V ] 铁匠";
+                prompt.text+=spot==trip.envoy ? "      [ V ] 职业委托" : "      [ V ] 铁匠";
+            if (spot==trip.merchant) prompt.text+="      [ V ] 商人";
         }
 
         void LateUpdate()

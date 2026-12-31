@@ -5,14 +5,20 @@ namespace Ember
 {
     public sealed partial class Encounter
     {
-        internal TradeBook Trades { get; set; } = new();
+        internal TradeBook Trades { get; set; } = new() { gathering=TradeBook.NewGatheringCareers() };
         internal bool AtTrades { get; private set; }
         internal Transform Post { get; private set; }
         internal int CutLength { get; private set; }
         internal string TradeMessage { get; private set; }
-        internal TradeBook.Career Page => Selected==0 ? Trades.adventurer : Trades.smith;
+        internal bool AtMarket { get; private set; }
+        internal bool Buying { get; private set; }
+        internal TradeBook.Career Page => Trades.Page(Selected);
+        internal bool AtMerchant => Quest.InVillage && Quest.Nearby(player.Position)==Quest.merchant;
         internal bool BesideMentor => Quest.InVillage &&
-            Quest.Nearby(player.Position)==(Page.Smith ? Quest.smith : Quest.envoy);
+            Quest.Nearby(player.Position)==(Page.Merchant && Page.stage!=Stage.Delivery ? Quest.merchant :
+                Page.Smith ? Quest.smith : Quest.envoy);
+        internal bool BesideWork => Page.Gathers &&
+            Quest.WorksiteIndex(Quest.Nearby(player.Position))==Gathering.Index(Page.trade);
 
         void BuildTrainingPost()
         {
@@ -49,17 +55,22 @@ namespace Ember
                 return;
             }
             var spot=Quest.Nearby(player.Position);
-            Selected=spot==Quest.smith || spot!=Quest.envoy && Trades.active==TradeBook.Trade.Smith ? 1 : 0;
+            int site=Quest.WorksiteIndex(spot);
+            Selected=site>=0 ? site+3 : spot==Quest.merchant ? 2 : spot==Quest.smith ? 1 : spot==Quest.envoy ?
+                (Gathering.IsFieldTrade(Trades.active) ? (int)Trades.active-1 : 0) :
+                Mathf.Max(0,(int)Trades.active-1);
             TradeMessage="";
+            AtMarket=false;
             CutLength=1;
             AtTrades=true;
             Time.timeScale=0;
         }
 
-        internal void TradeInput(int step=0,int cut=0,bool equip=false,bool confirm=false,bool close=false)
+        internal void TradeInput(int step=0,int cut=0,bool equip=false,bool confirm=false,bool close=false,
+            bool market=false,bool cancelOrder=false)
         {
             if (!AtTrades) return;
-            if (!close && step==0 && cut==0 && !equip && !confirm) return;
+            if (!close && step==0 && cut==0 && !equip && !confirm && !market && !cancelOrder) return;
             hud.RefreshTrades();
             if (close)
             {
@@ -69,12 +80,34 @@ namespace Ember
             }
             if (step!=0)
             {
-                Selected=1-Selected;
+                Selected=(Selected+step+TradeBook.Count)%TradeBook.Count;
+                AtMarket=false;
                 TradeMessage="";
                 CutLength=1;
                 return;
             }
             var job=Page;
+            if (market && job.Merchant && AtMerchant)
+            {
+                AtMarket=!AtMarket;
+                Buying=true;
+                TradeMessage="";
+                return;
+            }
+            if (AtMarket)
+            {
+                if (cut!=0)
+                {
+                    Buying=cut<0;
+                    TradeMessage="";
+                }
+                else if (confirm && AtMerchant)
+                {
+                    TradeMessage=Trades.Exchange(Buying,Coins);
+                    Changed();
+                }
+                return;
+            }
             if (equip)
             {
                 if (!job.Learned) TradeMessage="完成入门练习并回报导师后解锁";
@@ -86,20 +119,54 @@ namespace Ember
                 else TradeMessage="已启用此专精";
                 return;
             }
-            if (!BesideMentor) return;
-            if (job.Practicing)
+            if (job.Gathers && job.Practicing)
             {
-                if (!job.Smith) return;
+                if (!BesideWork) return;
+                if (job.Farms && Trades.cropReadyMs!=0)
+                {
+                    if (cancelOrder && Quest.Mission.elapsedMs<Trades.cropReadyMs)
+                    {
+                        Quest.RestUntil(Trades.cropReadyMs);
+                        TradeMessage="休息结束，谷物已经成熟";
+                        Changed();
+                        return;
+                    }
+                }
                 if (cut!=0)
                 {
                     CutLength=1+(CutLength-1+cut+3)%3;
                     TradeMessage="";
+                }
+                if (!confirm) return;
+                TradeMessage=Trades.WorkAtSite(job,CutLength,Quest.Mission.elapsedMs);
+                Changed();
+                return;
+            }
+            if (!BesideMentor) return;
+            if (cancelOrder && job.Merchant && job.stage==Stage.Working)
+            {
+                Trades.CancelMerchantOrder();
+                TradeMessage="订单已撤回，来料退还商队";
+                CutLength=1;
+                Changed();
+                return;
+            }
+            if (job.Practicing)
+            {
+                if (!job.Smith && !job.Merchant) return;
+                if (cut!=0)
+                {
+                    if (!job.Merchant || job.steps==0)
+                    {
+                        CutLength=1+(CutLength-1+cut+3)%3;
+                        TradeMessage="";
+                    }
                     return;
                 }
             }
             if (!confirm) return;
-            bool delivery=job.stage==Stage.Delivery && job.Smith;
-            TradeMessage=Trades.Visit(job,CutLength);
+            bool delivery=job.stage==Stage.Delivery && (job.Smith || job.Merchant || job.Gathers);
+            TradeMessage=Trades.Visit(job,CutLength,Quest.Rebuilt);
             var mission=Quest.Mission;
             if (delivery && mission.Away && !mission.supported)
             {
@@ -109,7 +176,7 @@ namespace Ember
             }
             Changed();
             CutLength=1;
-            if (!job.Smith && job.Practicing)
+            if (job.Practicing && !job.Smith && !job.Merchant)
             {
                 AtTrades=false;
                 Time.timeScale=1;

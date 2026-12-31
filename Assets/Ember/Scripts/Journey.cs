@@ -18,17 +18,27 @@ namespace Ember
         public bool InVillage => Region==Area.Village;
         public bool InVault => Region==Area.Vault;
         public GameObject Workshop { get; private set; }
+        internal Transform merchant { get; private set; }
+        internal Transform[] Worksites { get; private set; }
+        internal Transform HunterBranch { get; private set; }
+        internal int WorksiteIndex(Transform spot) => spot==HunterBranch ? 0 : System.Array.IndexOf(Worksites,spot);
         public Guild Guild { get; private set; }
         internal Expedition Mission { get; set; } = new();
         Encounter owner;
         double fractionalMs;
-        internal bool CanInspect => Progress==Stage.Forged && owner.Trades.smith.Learned;
+        internal bool CanInspect => Progress==Stage.Forged && owner.Trades.WorkshopQualified;
         internal bool CanDispatch => Progress==Stage.Ready || Progress==Stage.Seeking;
 
         internal void Bind(Encounter game)
         {
             owner=game;
             Guild=new Guild(game);
+            merchant=Instantiate(envoy,villageSpawn.position+new Vector3(2.7f,0,-1.7f),
+                Quaternion.Euler(0,300,0),villageSpawn.parent);
+            merchant.name="Merchant";
+            Worksites=Gathering.PlaceSites(villageSpawn);
+            var camp=owner.field.arrival;
+            HunterBranch=Gathering.Sites[0].Place("哨所南岔猎径",camp.parent,camp.position+new Vector3(3.85f,0,1.68f));
             var forge=transform.Find("Hearthvale/ColdForge");
             Workshop=Instantiate(Resources.Load<GameObject>("Forgework"),forge,false);
             var light=new GameObject("Furnace").AddComponent<Light>();
@@ -69,8 +79,12 @@ namespace Ember
 
         internal void RestUntilReturn()
         {
-            if (!Mission.Away) return;
-            Mission.elapsedMs=Mission.DueMs;
+            if (Mission.Away) RestUntil(Mission.DueMs);
+        }
+
+        internal void RestUntil(long time)
+        {
+            Mission.elapsedMs=time;
             CheckArrival();
         }
 
@@ -85,7 +99,7 @@ namespace Ember
 
         internal void Commission()
         {
-            if (CanDispatch && Mission.state==Expedition.State.Idle && owner.Trades.smith.paid>0)
+            if (CanDispatch && Mission.state==Expedition.State.Idle && owner.Trades.Supplies>0)
             {
                 Mission.departedMs=Mission.elapsedMs;
                 Mission.state=Expedition.State.Away;
@@ -126,7 +140,7 @@ namespace Ember
                     Stage.Smith => "向铁匠打听熄火的原因",
                     Stage.Returned => "交给铁匠一枚火种，修复冷炉",
                     Stage.Repaired => "请铁匠锻造焰心石",
-                    _ => owner.Trades.smith.paid>0 ? "找使者派遣远征或北门出发" : "北门亲征或修甲支援远征"
+                    _ => owner.Trades.Supplies>0 ? "找使者派遣远征或北门出发" : "北门亲征，或按 V 查看远征补给订单"
                 };
             }
             if (InVault)
@@ -140,8 +154,16 @@ namespace Ember
         {
             bool Near(Transform spot) => Vector3.Distance(point,spot.position)<2.25f &&
                 Field.Clear(point,spot.position);
-            if (InVillage) return Near(envoy) ? envoy : Near(smith) ? smith : Near(departure) ? departure : null;
+            if (InVillage)
+            {
+                foreach (var site in Worksites)
+                    if (Vector3.Distance(point,site.position)<1f && Field.Clear(point,site.position)) return site;
+                return Near(envoy) ? envoy : Near(smith) ? smith : Near(merchant) ? merchant :
+                    Near(departure) ? departure : null;
+            }
             if (InVault) return Near(retreat) ? retreat : Near(homeGate) ? homeGate : null;
+            if (Vector3.Distance(point,HunterBranch.position)<1f && Field.Clear(point,HunterBranch.position))
+                return HunterBranch;
             return Near(campExit) ? campExit : Near(vaultGate) ? vaultGate : null;
         }
 
@@ -157,6 +179,8 @@ namespace Ember
                 Stage.Forged when CanInspect => "热锻检验与交货",
                 _ => "与铁匠交谈"
             };
+            if (spot==merchant) return "查看寄售与配送";
+            if (WorksiteIndex(spot)>=0) return spot.name;
             if (spot==departure) return Progress==Stage.Offer || Progress==Stage.Smith ? "查看出发条件" : "前往林间哨所";
             if (spot==vaultGate) return sentinelAlive ? "查看封印" : "进入沉炉地牢";
             if (spot==retreat) return "退回林间哨所";
@@ -167,6 +191,11 @@ namespace Ember
         public void Interact(Encounter game, Transform spot)
         {
             var hud=game.hud;
+            if (spot==merchant || WorksiteIndex(spot)>=0)
+            {
+                game.OpenTrades();
+                return;
+            }
             if (spot==envoy)
             {
                 if (CanDispatch || Progress==Stage.AtGuild)
@@ -210,8 +239,8 @@ namespace Ember
                     default:
                         if (Progress==Stage.Smith) Progress=Stage.Ready;
                         hud.Notice(Progress==Stage.AtGuild ? "铁匠   先找公会使者取回火种。" :
-                            Mission.Away ? "铁匠   远征途中可以按 V 继续修甲。" :
-                            "铁匠   去北门亲征，或按 V 修甲后找使者派队。",5);
+                            Mission.Away ? "铁匠   远征途中可以继续交付补给订单。" :
+                            "铁匠   去北门亲征，或按 V 查看能筹备远征的订单。",5);
                         break;
                 }
                 return;

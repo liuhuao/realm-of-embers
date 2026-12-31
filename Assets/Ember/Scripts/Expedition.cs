@@ -34,13 +34,13 @@ namespace Ember
         internal bool Valid(Journey.Stage stage,TradeBook trades,bool kingDown)
         {
             if (elapsedMs<0 || elapsedMs>int.MaxValue*1000L || departedMs<0 || departedMs>elapsedMs ||
-                inspection<0 || inspection>3 || inspection!=0 && (stage!=Journey.Stage.Forged || !trades.smith.Learned) ||
-                smithEnding && (stage!=Journey.Stage.Complete || !trades.smith.Learned) ||
+                inspection<0 || inspection>3 || inspection!=0 && (stage!=Journey.Stage.Forged || !trades.WorkshopQualified) ||
+                smithEnding && (stage!=Journey.Stage.Complete || !trades.WorkshopQualified) ||
                 kingDown && !kingSlain || kingSlain && stage<Journey.Stage.AtGuild) return false;
             if (state==State.Idle)
                 return !supported && departedMs==0 && stage!=Journey.Stage.AtGuild &&
                     kingSlain==(stage>=Journey.Stage.Carrying);
-            if (trades.smith.paid<(supported ? 2 : 1)) return false;
+            if (trades.Supplies<(supported ? 2 : 1)) return false;
             return state switch {
                 State.Away => elapsedMs<DueMs && (stage==Journey.Stage.Ready || stage==Journey.Stage.Seeking),
                 State.GuildFirst => elapsedMs>=DueMs && (stage==Journey.Stage.AtGuild || stage>=Journey.Stage.Returned),
