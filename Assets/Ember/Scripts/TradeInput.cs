@@ -48,7 +48,7 @@ namespace Ember
 
         internal void OpenTrades()
         {
-            if (Paused || Browsing || AtBoard || AtTrades || AtCommission || !player.Alive) return;
+            if (Paused || Browsing || AtBoard || AtTrades || AtCommission || AtBridge || !player.Alive) return;
             if (Blade.Action!=BladeState.Phase.Free)
             {
                 hud.Notice("动作结束后可查看职业");

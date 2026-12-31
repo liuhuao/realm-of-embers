@@ -3,3 +3,5 @@
 *.py text eol=lf
 ArtSource/TrainingPost.blend filter=lfs diff=lfs merge=lfs -text
 Assets/Ember/Models/Resources/TrainingPost.fbx filter=lfs diff=lfs merge=lfs -text
+ArtSource/BrokenBridge.blend filter=lfs diff=lfs merge=lfs -text
+Assets/Ember/Models/Bridge*.fbx filter=lfs diff=lfs merge=lfs -text

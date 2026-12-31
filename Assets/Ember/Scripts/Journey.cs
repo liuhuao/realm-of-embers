@@ -25,6 +25,8 @@ namespace Ember
         internal Transform HunterBranch { get; private set; }
         internal int WorksiteIndex(Transform spot) => spot==HunterBranch ? 0 : System.Array.IndexOf(Worksites,spot);
         public Guild Guild { get; private set; }
+        internal BrokenBridge Bridge => owner.field.bridge;
+        internal bool CanRepairBridge => Progress==Stage.Complete && !Bridge.Open;
         internal Expedition Mission { get; set; } = new();
         Encounter owner;
         double fractionalMs;
@@ -192,11 +194,12 @@ namespace Ember
             if (InVault) return Near(retreat) ? retreat : Near(homeGate) ? homeGate : null;
             if (Vector3.Distance(point,HunterBranch.position)<1f && Field.Clear(point,HunterBranch.position))
                 return HunterBranch;
-            return Near(campExit) ? campExit : Near(vaultGate) ? vaultGate : null;
+            return Near(campExit) ? campExit : Near(vaultGate) ? vaultGate : Bridge.Nearby(point);
         }
 
         public string Prompt(Transform spot, bool sentinelAlive)
         {
+            if (Bridge.AtBank(spot)) return Bridge.Open ? "查看已修复的近路" : "查看断桥";
             if (spot==envoy) return Progress==Stage.Offer ? "接取委托「冷炉余光」" :
                 Progress==Stage.AtGuild ? "查看归队战报" :
                 CanDispatch ? Mission.Away ? "查看远征 / 休息" : "筹备公会远征" :
@@ -219,6 +222,12 @@ namespace Ember
         public void Interact(Encounter game, Transform spot)
         {
             var hud=game.hud;
+            if (Bridge.AtBank(spot))
+            {
+                if (CanRepairBridge) game.OpenBridge();
+                else hud.Notice(Bridge.Open ? "断桥重连   /   西侧近路双向通行" : "完成「冷炉余光」后，村民就能协助修桥");
+                return;
+            }
             if (spot==merchant || WorksiteIndex(spot)>=0)
             {
                 game.OpenTrades();
@@ -289,7 +298,7 @@ namespace Ember
                 if (Progress==Stage.Ready) Progress=Stage.Seeking;
                 Region=Area.Woods;
                 game.Arrive(game.field.arrival);
-                hud.Notice("林间哨所   /   北上穿过双柱石门");
+                hud.Notice(CanRepairBridge ? "林间哨所   /   西侧可查看断桥" : "林间哨所   /   北上穿过双柱石门");
             }
             else if (spot==vaultGate)
             {
@@ -321,7 +330,7 @@ namespace Ember
             Mission.inspection=0;
             Progress=Stage.Complete;
             owner.Bag.Recalculate();
-            owner.hud.Notice((smith ? "热锻交货   /   " : "")+$"升至 2 级，生命 +{owner.rules.levelHealth}   ·   开放悬赏",5);
+            owner.hud.Notice($"升至 2 级，生命 +{owner.rules.levelHealth}   ·   开放断桥重连与悬赏",5);
             owner.Changed();
         }
     }

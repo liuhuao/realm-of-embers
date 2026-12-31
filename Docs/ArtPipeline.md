@@ -15,6 +15,7 @@
 | 村庄与地牢 | ColdEmber.blend | Lodge、ColdForge、Envoy、Smith、RuneGate、Vault、TowerShield、SunAxe。前六件以地面为基准，后两件按左右掌心挂接 |
 | 铁匠铺修复件 | Forgework.blend | Models/Resources/Forgework.fbx。以 ColdForge 地面原点定位，叠加火焰、铜箍、炉徽、锤钳和炽热锻坯，沿用工位碰撞 |
 | 村西训练靶 | TrainingPost.blend | Models/Resources/TrainingPost.fbx。地面原点，木支架、金属箍与红白靶面。保留模型导入轴，外层节点负责朝向和碰撞 |
+| 哨所西侧断桥 | BrokenBridge.blend | BridgeGully、BridgeWreckage、BridgeDeck。三件共享沟心地面原点，沿南北通行 |
 
 源文件按用途分组，工程中每件可替换模型单独导出。新名称使用英文 PascalCase。场景套件和武器在源文件中为便于查看而铺开，逐件导出时将物体放回局部原点，不把陈列坐标写进 FBX。注意保留 Unity 现有 .meta。
 
@@ -39,4 +40,5 @@
 - 第三阶段单独使用 `--python Tools/build_art.py -- --phase3`，由 Tools/journey_art.py 生成静态套件，保留旧色板、模型和场景。Unity 的 `Outpost.BuildJourney` 读取色板材质并装配独立预制体。更新源模型前先保留手工修改。
 - 第四阶段在独立副本中使用 `--python Tools/build_art.py -- --phase4`，仅生成 Forgework 源文件和 FBX。运行时挂接在 Hearthvale/ColdForge 下，复用共享材质。无需重新生成场景或村庄预制体。
 - 第六阶段在建有 ArtSource 和 Assets/Ember/Models/Resources 的独立副本中用 `--python Tools/build_art.py -- --phase6` 单独导出训练靶。由 Encounter 在栖火村挂接。静态件不绑定角色骨骼，命中按角色现有普攻释放帧判断。
+- 第十二阶段使用 `--python Tools/build_art.py -- --phase12` 单独导出断桥三件套。在同版本编辑器可用 `Outpost.BuildBridge` 为尚未加入桥的哨所装配西侧桥槽，已有装配可继续替换同名 FBX。
 - 逐件验收包括正反面法线、比例、离地高度、轮廓、材质、边界、握点、动画和遮挡。用修改剑身后的 FBX 替换测试副本，复核武器挂接和挥击，再决定是否合入。

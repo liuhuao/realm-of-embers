@@ -32,7 +32,7 @@ palette = {
     "Fern":"3e7759", "Grass":"6b9956", "Bloom":"ffd873", "Petal":"ffd4b9",
     "Lake":"306c7b", "Foam":"84ced0"
 }
-if not any(flag in sys.argv for flag in ("--phase2","--phase3","--phase4","--phase6")):
+if not any(flag in sys.argv for flag in ("--phase2","--phase3","--phase4","--phase6","--phase12")):
     (MODELS / "Palette.csv").write_text("".join(f"{key},{value}\n" for key,value in palette.items()), encoding="utf-8")
 materials = {}
 for key, value in palette.items():
@@ -327,6 +327,51 @@ def character(kind):
     export(rig)
     save(kind)
     clear()
+
+if '--phase12' in sys.argv:
+    start('BridgeGully')
+    box((0,0,.01),(2.56,3.90,.065),'Lake',bevel=.08)
+    for i in range(11):
+        x=rng.uniform(-.94,.94)
+        y=-1.67+i*.335
+        box((x,y,.048),(rng.uniform(.32,.6),.044,.01),'Sea' if i%3 else 'Foam',(0,0,.13),.013)
+    for side in [-1,1]:
+        for i in range(5):
+            rock=(side*(1.12+rng.uniform(-.05,.08)),(i-2)*.76,.16)
+            orb(rock,(.37,.51,.31),'Rock' if i%2 else 'Slate',.12)
+        box((0,side*1.90,.042),(2.63,.36,.12),'Stone',bevel=.10)
+        x=side*1.22
+        y=side*2.18
+        box((x,y,.13),(.45,.42,.29),'Rock',bevel=.09)
+        box((x,y,.9),(.14,.14,1.37),'Bark',bevel=.03)
+        box((x,y,1.51),(.19,.19,.13),'Gold',bevel=.02)
+        box((x-side*.27,y,1.31),(.59,.075,.28),'Sea',bevel=.03)
+    export()
+
+    start('BridgeWreckage')
+    for side in [-1,1]:
+        for i in range(3):
+            box((side*.12,side*(1.66-i*.30),.11-i*.031),(1.98-i*.20,.27,.14),'Bark' if i%2 else 'Wood',
+                (side*.11*i,0,side*.035*i),.045)
+        for x in [-.91,.91]:
+            box((x,side*1.51,.51),(.18,.18,1.04),'Bark',(side*.16,0,0),.03)
+        box((0,side*1.52,.72),(2.10,.14,.18),'Wood',(0,side*.12,0),.03)
+        for x in [-.63,.63]:
+            box((x,side*1.52,.72),(.11,.17,.22),'Iron',(0,side*.12,0),.018)
+    export().location.x=4
+
+    start('BridgeDeck')
+    for i in range(13):
+        box((0,(i-6)*.32,.071),(2.25,.313,.122),'Wood' if i%3 else 'Sand',bevel=.025)
+    for side in [-1,1]:
+        box((side*1.06,0,.18),(.17,4.15,.19),'Bark',bevel=.028)
+        for y in [-1.62,0,1.62]:
+            box((side*1.05,y,.52),(.16,.17,1.03),'Bark',bevel=.027)
+            box((side*1.05,y,.91),(.199,.209,.099),'Gold',bevel=.018)
+        box((side*1.05,0,.77),(.135,3.36,.139),'Wood',bevel=.026)
+    export().location.x=8
+    save('BrokenBridge')
+    sys.exit(0)
 
 if '--phase6' in sys.argv:
     MODELS=MODELS/'Resources'

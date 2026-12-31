@@ -335,6 +335,11 @@ namespace Ember
         {
             yield return null;
             Debug.Log("TRIAL SAVE "+game.Save.PathName);
+            if (args.Contains("-bridgeAdventurer"))
+            {
+                yield return BridgeAdventurer();
+                Check(BrokenBridge.Plans(game.Trades).SequenceEqual(new[]{TradeBook.Trade.Adventurer}),"adventurer alone learned before chapter one");
+            }
             yield return Village();
             Check(hero.HP==game.rules.health && game.Living==5 && game.CloseToFire,"fresh session");
             for (int i=0;i<14;i++) { Frame(); yield return null; }
@@ -917,6 +922,12 @@ namespace Ember
                 yield break;
             }
             Check(game.Save.Warning==null,"save after reload");
+            if (args.Contains("-bridgeCheck"))
+            {
+                yield return BridgeTrial();
+                Exit(0);
+                yield break;
+            }
             if (args.Contains("-workshopResume"))
             {
                 yield return ResumeWorkshop();

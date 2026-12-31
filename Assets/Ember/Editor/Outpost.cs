@@ -216,6 +216,7 @@ namespace Ember.Editor
             light.range=5.51f;
             light.transform.position=map.fire.position+Vector3.up*1.32f;
             map.barriers=walls.ToArray();
+            InstallBridge(map);
         }
         static AnimatorController AnimatorFor(string id)
         {
@@ -400,6 +401,7 @@ namespace Ember.Editor
                     AssetDatabase.GetAssetPath(m).StartsWith(Art)),"gear palette "+name);
             }
             Require(game.field.barriers.Length>20 && game.field.fire,"level");
+            VerifyBridge(game.field);
             var ground=game.field.floor.transform.Find("Island").GetComponentInChildren<Renderer>().bounds;
             var tree=game.field.floor.transform.Find("Oak").GetComponentInChildren<Renderer>().bounds;
             var sword=game.player.weapon.GetComponentInChildren<Renderer>().bounds;

@@ -29,7 +29,14 @@ namespace Ember
         internal bool AtCommission { get; private set; }
         internal int Heat { get; private set; }
         internal bool WrongHeat { get; private set; }
-        internal long Coins => Trades.Income+Quest.Mission.Earned-Trades.marketCost;
+        internal long Coins => Trades.Income+Quest.Mission.Earned-Trades.marketCost+(Quest.Bridge.Open ? BrokenBridge.Reward : 0);
+        internal bool AtBridge => bridgeTrades!=null;
+        TradeBook.Trade[] bridgeTrades;
+        int bridgeTradeIndex;
+        internal TradeBook.Trade BridgeTrade => bridgeTrades[bridgeTradeIndex];
+        internal BrokenBridge.Plan BridgePlan { get; private set; }
+        internal int BridgeChoice { get; private set; }
+        internal bool WrongBridgeChoice { get; private set; }
         public int Selected { get; private set; }
         public TrialRecord Record { get; internal set; } = new();
         internal AdventureSave Save { get; private set; }
@@ -100,11 +107,12 @@ namespace Ember
             if (key == null || mouse == null) return;
             int step = key.downArrowKey.wasPressedThisFrame || key.sKey.wasPressedThisFrame ? 1 :
                 key.upArrowKey.wasPressedThisFrame || key.wKey.wasPressedThisFrame ? -1 : 0;
-            if (AtTrades || AtCommission)
+            if (AtTrades || AtCommission || AtBridge)
             {
                 int cut=key.rightArrowKey.wasPressedThisFrame || key.dKey.wasPressedThisFrame ? 1 :
                     key.leftArrowKey.wasPressedThisFrame || key.aKey.wasPressedThisFrame ? -1 : 0;
-                if (AtCommission) CommissionInput(cut,key.enterKey.wasPressedThisFrame,
+                if (AtBridge) BridgeInput(step,cut,key.enterKey.wasPressedThisFrame,key.escapeKey.wasPressedThisFrame);
+                else if (AtCommission) CommissionInput(cut,key.enterKey.wasPressedThisFrame,
                     key.rKey.wasPressedThisFrame,key.escapeKey.wasPressedThisFrame);
                 else TradeInput(step,cut,key.xKey.wasPressedThisFrame,key.enterKey.wasPressedThisFrame,
                     key.vKey.wasPressedThisFrame || key.escapeKey.wasPressedThisFrame,
@@ -143,7 +151,7 @@ namespace Ember
             }
             if (!Application.isFocused && !Application.isBatchMode) return;
             if (key.fKey.wasPressedThisFrame) Interact();
-            if (AtBoard || AtTrades || AtCommission) return;
+            if (AtBoard || AtTrades || AtCommission || AtBridge) return;
             int skill = mouse.rightButton.wasPressedThisFrame ? 1 : key.cKey.wasPressedThisFrame ? 2 : 0;
             float turn = (key.eKey.isPressed ? 1 : 0) - (key.qKey.isPressed ? 1 : 0);
             cameraRig.Orbit(mouse.middleButton.isPressed ? mouse.delta.ReadValue().x*.23f : turn*108*Time.deltaTime,
@@ -163,7 +171,7 @@ namespace Ember
 
         public void Interact()
         {
-            if (!player.Alive || Paused || Browsing || AtBoard || AtTrades || AtCommission) return;
+            if (!player.Alive || Paused || Browsing || AtBoard || AtTrades || AtCommission || AtBridge) return;
             if (Bag.Nearby!=null)
             {
                 Bag.Collect();
@@ -179,6 +187,46 @@ namespace Ember
                 Quest.Interact(this,spot);
                 if (stage!=Quest.Progress || area!=Quest.Region) Changed();
             }
+        }
+
+        internal void OpenBridge()
+        {
+            var plans=BrokenBridge.Plans(Trades);
+            if (plans.Length==0)
+            {
+                hud.Notice("先在村内按 V 学成一门职业，再回来选择修桥方案",5);
+                return;
+            }
+            bridgeTrades=plans;
+            bridgeTradeIndex=Array.IndexOf(plans,Trades.active);
+            BridgePlan=BrokenBridge.For(BridgeTrade);
+            BridgeChoice=0;
+            WrongBridgeChoice=false;
+            Time.timeScale=0;
+        }
+
+        internal void BridgeInput(int step=0,int choice=0,bool confirm=false,bool cancel=false)
+        {
+            if (!AtBridge) return;
+            if (!cancel)
+            {
+                if (step!=0)
+                {
+                    bridgeTradeIndex=(bridgeTradeIndex+step+bridgeTrades.Length)%bridgeTrades.Length;
+                    BridgePlan=BrokenBridge.For(BridgeTrade);
+                    BridgeChoice=0;
+                }
+                BridgeChoice=(BridgeChoice+choice+BridgePlan.Options.Length)%BridgePlan.Options.Length;
+                if (step!=0 || choice!=0) WrongBridgeChoice=false;
+                if (!confirm) return;
+                WrongBridgeChoice=BridgeChoice!=BridgePlan.Correct;
+                if (WrongBridgeChoice) return;
+                Quest.Bridge.Restore(BridgeTrade);
+                Changed();
+                hud.Notice($"{BridgePlan.Result}   /   近路开放   ·   铜币 +{BrokenBridge.Reward}",5);
+            }
+            bridgeTrades=null;
+            Time.timeScale=1;
         }
 
         internal void OpenCommission()
@@ -250,7 +298,7 @@ namespace Ember
 
         public void TogglePack()
         {
-            if (AtCommission) return;
+            if (AtCommission || AtBridge) return;
             if (!Browsing && Blade.Action!=BladeState.Phase.Free)
             {
                 hud.Notice("动作结束后可打开背包");
@@ -264,7 +312,7 @@ namespace Ember
 
         public void Step(Vector3 motion, Vector3 aim, bool sprint, bool strike, bool dodge, bool reset, float dt, int skill=0)
         {
-            if (Paused || Browsing || AtBoard || AtTrades || AtCommission) return;
+            if (Paused || Browsing || AtBoard || AtTrades || AtCommission || AtBridge) return;
             Now += dt;
             Record.Tick(Quest,dt);
             Quest.TickClock(dt);

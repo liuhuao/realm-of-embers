@@ -197,14 +197,17 @@ function Test-AdventureReload([string]$Case, [string]$Stage, [string]$Fault, [st
             return
         }
         $actual = [IO.File]::ReadAllText($copy)
-        if ($original.version -lt 9) {
+        if ($original.version -lt 10) {
             $migrated = $actual | ConvertFrom-Json
-            $firstNewCareer = switch ($original.version) { 8 { 13 } 7 { 11 } 6 { 8 } default { 4 } }
-            if ($migrated.version -ne 9 -or ($original.version -lt 7 -and $migrated.trades.cropReadyMs -ne 0) -or
-                $migrated.trades.haulReadyMs -ne 0 -or ($migrated.trades.gathering.trade -join ',') -ne '4,5,6,7,8,9,10,11,12,13,14' -or
-                @($migrated.trades.gathering | Where-Object { $_.trade -ge $firstNewCareer -and
-                    ($_.stage -ne 0 -or $_.paid -ne 0 -or $_.steps -ne 0 -or $_.operation -ne 0) }).Count) {
-                throw "Bad gathering migration: $Case"
+            if ($migrated.version -ne 10 -or $migrated.bridge -cne 'None') { throw "Bad bridge migration: $Case" }
+            if ($original.version -lt 9) {
+                $firstNewCareer = switch ($original.version) { 8 { 13 } 7 { 11 } 6 { 8 } default { 4 } }
+                if (($original.version -lt 7 -and $migrated.trades.cropReadyMs -ne 0) -or
+                    $migrated.trades.haulReadyMs -ne 0 -or ($migrated.trades.gathering.trade -join ',') -ne '4,5,6,7,8,9,10,11,12,13,14' -or
+                    @($migrated.trades.gathering | Where-Object { $_.trade -ge $firstNewCareer -and
+                        ($_.stage -ne 0 -or $_.paid -ne 0 -or $_.steps -ne 0 -or $_.operation -ne 0) }).Count) {
+                    throw "Bad gathering migration: $Case"
+                }
             }
             if ($original.version -lt 5 -and (!$migrated.trades.merchant -or $migrated.trades.merchant.trade -ne 3 -or
                 $migrated.trades.merchant.stage -ne 0 -or $migrated.trades.leather -ne 0 -or $migrated.trades.marketCost -ne 0)) {

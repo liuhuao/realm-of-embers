@@ -10,6 +10,7 @@ namespace Ember
         public BoxCollider floor;
         public BoxCollider[] barriers;
         public Transform fire, arrival;
+        public BrokenBridge bridge;
         NavMeshDataInstance instance;
         NavMeshData data;
 

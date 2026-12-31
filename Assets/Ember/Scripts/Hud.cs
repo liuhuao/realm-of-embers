@@ -28,7 +28,10 @@ namespace Ember
         };
         readonly Image[] pips = new Image[2];
         TextMeshProUGUI vital, prompt, quest, chapter, region, toast, defeat, menu, rank, warning;
-        readonly TextMeshProUGUI[] landmarks=new TextMeshProUGUI[5+Gathering.Sites.Length];
+        readonly TextMeshProUGUI[] landmarks=new TextMeshProUGUI[6+Gathering.Sites.Length];
+        Image bridgePanel;
+        TextMeshProUGUI bridgeTrade, bridgeHint, bridgeFeedback;
+        readonly TextMeshProUGUI[] bridgeOptions=new TextMeshProUGUI[3];
         Image noticePanel, interaction, playerMark;
         Image[] tellPlates;
         Image[] bars, fills;
@@ -185,11 +188,51 @@ namespace Ember
             BuildBoard(canvas.transform,mid);
             BuildTrades(canvas.transform,mid);
             BuildCommission(canvas.transform,mid);
+            BuildBridge(canvas.transform,mid);
             warning=Label(canvas.transform,new Vector2(.5f,1),0,-82,460,32,"",17,amber);
             warning.outlineColor=ink;
             warning.outlineWidth=.32f;
             Notice(game.Save.Loaded ? "已读取旅程   /   "+game.Quest.Objective(game.Elite.Alive,game.Bag) :
                 "栖火村    /    F 主线交谈    ·    V 拜师学艺",4);
+        }
+
+        void BuildBridge(Transform canvas,Vector2 mid)
+        {
+            bridgePanel=Box(canvas,mid,0,0,748,404,Hex("0b212b",.99f));
+            var panel=bridgePanel.transform;
+            Box(panel,mid,0,200,748,4,amber);
+            Label(panel,mid,0,150,680,44,"断桥重连",30,amber);
+            bridgeTrade=Label(panel,mid,0,98,680,38,"",22,ivory);
+            bridgeHint=Label(panel,mid,0,55,680,34,"",17,pale);
+            for (int i=0;i<bridgeOptions.Length;i++)
+            {
+                var option=Box(panel,mid,(i-1)*224,-7,212,54,ink);
+                bridgeOptions[i]=Label(option.transform,mid,0,0,208,46,"",18,ivory);
+            }
+            bridgeFeedback=Label(panel,mid,0,-72,680,36,"",17,sea);
+            Box(panel,mid,0,-119,680,1,Hex("425760"));
+            Label(panel,mid,0,-154,680,38,"W S  切换职业       A D  选做法       Enter  确认       Esc  返回",17,amber);
+            bridgePanel.gameObject.SetActive(false);
+        }
+
+        void DrawBridge()
+        {
+            bridgePanel.gameObject.SetActive(game.AtBridge);
+            if (!game.AtBridge) return;
+            var plan=game.BridgePlan;
+            bridgeTrade.text=game.Trades.Page((int)game.BridgeTrade-1).Title+"   /   "+plan.Task;
+            bridgeHint.text=plan.Hint;
+            for (int i=0;i<bridgeOptions.Length;i++)
+            {
+                var label=bridgeOptions[i];
+                bool chosen=i==game.BridgeChoice;
+                label.text=plan.Options[i];
+                label.color=chosen ? amber : pale;
+                label.transform.parent.GetComponent<Image>().color=chosen ? Hex("24505a") : ink;
+            }
+            bridgeFeedback.text=game.WrongBridgeChoice ? "这个做法无法开工，再看看线索。" :
+                $"完成本职工序后村民会搭通两岸   ·   铜币 +{BrokenBridge.Reward}";
+            bridgeFeedback.color=game.WrongBridgeChoice ? red : sea;
         }
 
         void BuildBoard(Transform canvas,Vector2 mid)
@@ -325,6 +368,15 @@ namespace Ember
                 chapter.text=job==null ? $"公会悬赏    /    已交付 {guild.Rank}/2" : $"{job.Title}    /    {job.Count}";
                 region.text=job==null ? "冷炉余光已完成   ·   Esc 查看记录" :
                     job.Ready ? "待交付   ·   "+job.Reward : "追踪中   ·   "+job.Reward;
+                if (job==null && trip.CanRepairBridge)
+                {
+                    chapter.text="断桥重连   /   待修复";
+                    quest.text=trip.InVillage ? "从北门前往哨所西侧" : trip.InVault ?
+                        "从南门返回哨所，找西侧断桥" : "沿石道左侧林缘找断桥";
+                    region.text=trip.InVillage ? "栖火村   ·   使者处可接悬赏" : trip.InVault ? "沉炉地牢" : "林间哨所";
+                }
+                else if (job==null && trip.Region==Journey.Area.Woods && trip.Bridge.Open)
+                    region.text="林间哨所   ·   西侧桥面已通行";
             }
             void Sign(int index,Transform spot,string label,float height)
             {
@@ -364,6 +416,14 @@ namespace Ember
                 landmarks[4].transform.parent.gameObject.SetActive(false);
             }
             var spot=trip.Nearby(game.player.Position);
+            int bridgeSign=landmarks.Length-1;
+            if (trip.Region==Journey.Area.Woods)
+            {
+                var bridge=trip.Bridge;
+                var bank=game.player.Position.z<bridge.transform.position.z ? bridge.southBank : bridge.northBank;
+                Sign(bridgeSign,bank,bridge.Open ? "西侧近路" : "西侧断桥",1.42f);
+            }
+            else landmarks[bridgeSign].transform.parent.gameObject.SetActive(false);
             for (int i=0;i<trip.Worksites.Length;i++)
             {
                 var site=i==0 && trip.Region==Journey.Area.Woods ? trip.HunterBranch : trip.Worksites[i];
@@ -391,8 +451,9 @@ namespace Ember
         void LateUpdate()
         {
             if (!root) return;
-            world.alpha=game.Browsing || game.Paused || game.AtBoard || game.AtTrades || game.AtCommission ? 0 : 1;
+            world.alpha=game.Browsing || game.Paused || game.AtBoard || game.AtTrades || game.AtCommission || game.AtBridge ? 0 : 1;
             DrawCommission();
+            DrawBridge();
             DrawTrades();
             DrawBoard();
             DrawPack();

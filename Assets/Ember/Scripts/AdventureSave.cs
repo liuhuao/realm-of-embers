@@ -64,7 +64,7 @@ namespace Ember
     // Only stable content names cross the file boundary. Combat resumes at a safe spawn.
     internal sealed class AdventureSave
     {
-        const int Version=9;
+        const int Version=10;
         [Serializable]
         sealed class Loot
         {
@@ -77,6 +77,7 @@ namespace Ember
         {
             public int version, level;
             public string area, stage, ember, forge;
+            public string bridge;
             public string activeBounty;
             public string[] marked, delivered;
             public string[] owned, equipped, defeated;
@@ -112,6 +113,7 @@ namespace Ember
                 version=Version, trades=game.Trades, mission=trip.Mission, area=trip.Region.ToString(), stage=trip.Progress.ToString(),
                 activeBounty=trip.Guild.Current, marked=trip.Guild.Marks, delivered=trip.Guild.Delivered,
                 ember=EmberState(trip.Progress), forge=trip.Rebuilt ? "lit" : "cold", level=trip.Level,
+                bridge=trip.Bridge.RepairedBy.ToString(),
                 owned=bag.Items.Where(i=>i.Owned).Select(i=>i.Model).ToArray(),
                 equipped=bag.Items.Where(i=>bag.Equipped(i)==i).Select(i=>i.Model).ToArray(),
                 loot=bag.Items.Where(i=>i.Drop).Select(i=>new Loot{id=i.Model,position=i.Drop.transform.position}).ToArray(),
@@ -131,7 +133,8 @@ namespace Ember
             long ready=data.trades.cropReadyMs;
             if (ready<0 || ready!=0 && (!data.trades.Page((int)TradeBook.Trade.Farmer-1).Practicing ||
                 ready<TradeBook.GrowthMs || ready-TradeBook.GrowthMs>data.mission.elapsedMs) ||
-                data.trades.marketCost>data.trades.Income+data.mission.Earned ||
+                !BrokenBridge.Valid(data.bridge,stage,data.trades) ||
+                data.trades.marketCost>data.trades.Income+data.mission.Earned+(data.bridge=="None" ? 0 : BrokenBridge.Reward) ||
                 data.trades.merchant.toolsOrder && stage<Journey.Stage.Repaired ||
                 !data.mission.Valid(stage,data.trades,data.defeated.Contains(game.Quest.king.name)) ||
                 !game.Quest.Guild.Valid(stage==Journey.Stage.Complete,data.activeBounty,data.marked,data.delivered) ||
@@ -216,9 +219,14 @@ namespace Ember
             if (data!=null && data.version==8 && data.trades!=null)
             {
                 if (data.trades.active>TradeBook.Trade.Jeweler || data.trades.gathering?.Length!=9) return null;
-                data.version=Version;
+                data.version=9;
                 data.trades.gathering=data.trades.gathering.Concat(TradeBook.NewGatheringCareers().Skip(9)).ToArray();
                 data.trades.haulReadyMs=0;
+            }
+            if (data!=null && data.version==9)
+            {
+                data.version=Version;
+                data.bridge="None";
             }
             return Valid(data) ? data : null;
         }
@@ -247,6 +255,7 @@ namespace Ember
             }
 
             game.Quest.Restore(Enum.Parse<Journey.Area>(data.area),Enum.Parse<Journey.Stage>(data.stage));
+            game.Quest.Bridge.Restore(Enum.Parse<TradeBook.Trade>(data.bridge));
             game.Quest.Guild.Restore(data.activeBounty,data.marked,data.delivered);
             game.Record=data.record;
             game.Trades=data.trades;
