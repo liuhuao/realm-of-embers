@@ -63,6 +63,7 @@ namespace Ember
             Save=new AdventureSave(this,checking ? PlayCheck.SaveFolder() : folder);
             Save.Load();
             if (!Save.Loaded) Bag.StockCamp();
+            Quest.UpdateSupplyCamp(Trades.Page((int)TradeBook.Trade.Architect-1));
             pendingSave=false;
             Arrive(Quest.InVillage ? Quest.villageSpawn : Camp.arrival);
             hud.Bind(this);

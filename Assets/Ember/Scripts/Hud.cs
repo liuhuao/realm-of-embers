@@ -373,6 +373,8 @@ namespace Ember
                     string label=i==0 && job.Practicing ? $"猎径标记  {job.steps}/{job.Goal}" : site.name;
                     if (job.Farms && game.Trades.cropReadyMs!=0)
                         label=trip.Mission.elapsedMs>=game.Trades.cropReadyMs ? "苗圃  ·  可收获" : "苗圃  ·  生长中";
+                    if (job.Trains && game.Trades.haulReadyMs!=0)
+                        label=trip.Mission.elapsedMs>=game.Trades.haulReadyMs ? "驮队场  ·  可接收" : "驮队场  ·  在途";
                     Sign(i+5,site,label,1.55f);
                 }
                 else landmarks[i+5].transform.parent.gameObject.SetActive(false);

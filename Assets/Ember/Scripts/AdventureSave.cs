@@ -64,7 +64,7 @@ namespace Ember
     // Only stable content names cross the file boundary. Combat resumes at a safe spawn.
     internal sealed class AdventureSave
     {
-        const int Version=7;
+        const int Version=9;
         [Serializable]
         sealed class Loot
         {
@@ -140,6 +140,10 @@ namespace Ember
                 data.owned.Contains(game.Bag.Ember.Model)!=(stage>=Journey.Stage.Forged) ||
                 stage<Journey.Stage.Seeking && (area!=Journey.Area.Village || data.defeated.Length!=0) ||
                 stage==Journey.Stage.Carrying && area==Journey.Area.Village) return false;
+            long haul=data.trades.haulReadyMs;
+            var trainer=data.trades.Page((int)TradeBook.Trade.Trainer-1);
+            if (haul<0 || haul!=0 && (!trainer.Practicing || trainer.operation!=1 ||
+                haul<trainer.HaulDuration || haul-trainer.HaulDuration>data.mission.elapsedMs)) return false;
 
             var items=game.Bag.Items;
             var worn=items.Where(i=>data.equipped.Contains(i.Model)).ToArray();
@@ -199,9 +203,22 @@ namespace Ember
             if (data!=null && data.version==6 && data.trades!=null)
             {
                 if (data.trades.active>TradeBook.Trade.Fisher || data.trades.gathering?.Length!=4) return null;
-                data.version=Version;
-                data.trades.gathering=data.trades.gathering.Concat(TradeBook.NewGatheringCareers().Skip(4)).ToArray();
+                data.version=7;
+                data.trades.gathering=data.trades.gathering.Concat(TradeBook.NewGatheringCareers().Skip(4).Take(3)).ToArray();
                 data.trades.cropReadyMs=0;
+            }
+            if (data!=null && data.version==7 && data.trades!=null)
+            {
+                if (data.trades.active>TradeBook.Trade.Alchemist || data.trades.gathering?.Length!=7) return null;
+                data.version=8;
+                data.trades.gathering=data.trades.gathering.Concat(TradeBook.NewGatheringCareers().Skip(7).Take(2)).ToArray();
+            }
+            if (data!=null && data.version==8 && data.trades!=null)
+            {
+                if (data.trades.active>TradeBook.Trade.Jeweler || data.trades.gathering?.Length!=9) return null;
+                data.version=Version;
+                data.trades.gathering=data.trades.gathering.Concat(TradeBook.NewGatheringCareers().Skip(9)).ToArray();
+                data.trades.haulReadyMs=0;
             }
             return Valid(data) ? data : null;
         }

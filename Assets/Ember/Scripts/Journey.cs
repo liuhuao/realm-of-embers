@@ -20,6 +20,8 @@ namespace Ember
         public GameObject Workshop { get; private set; }
         internal Transform merchant { get; private set; }
         internal Transform[] Worksites { get; private set; }
+        internal GameObject SupplyCampFrame { get; private set; }
+        internal GameObject SupplyCampStores { get; private set; }
         internal Transform HunterBranch { get; private set; }
         internal int WorksiteIndex(Transform spot) => spot==HunterBranch ? 0 : System.Array.IndexOf(Worksites,spot);
         public Guild Guild { get; private set; }
@@ -37,6 +39,15 @@ namespace Ember
                 Quaternion.Euler(0,300,0),villageSpawn.parent);
             merchant.name="Merchant";
             Worksites=Gathering.PlaceSites(villageSpawn);
+            var campSite=Worksites[Gathering.Index(TradeBook.Trade.Architect)];
+            SupplyCampFrame=CampPart(campSite,"Waymark",new Vector3(-1.15f,0,0),.65f);
+            SupplyCampStores=CampPart(campSite,"Supplies",new Vector3(1.18f,0,.48f),.73f);
+            var storeWall=SupplyCampStores.AddComponent<BoxCollider>();
+            storeWall.center=new Vector3(0,.47f,0);
+            storeWall.size=new Vector3(.88f,.94f,.86f);
+            SupplyCampStores.layer=8;
+            SupplyCampFrame.SetActive(false);
+            SupplyCampStores.SetActive(false);
             var camp=owner.field.arrival;
             HunterBranch=Gathering.Sites[0].Place("哨所南岔猎径",camp.parent,camp.position+new Vector3(3.85f,0,1.68f));
             var forge=transform.Find("Hearthvale/ColdForge");
@@ -49,6 +60,23 @@ namespace Ember
             light.color=new Color(1,.39f,.08f);
             light.intensity=3.5f;
             Workshop.SetActive(false);
+        }
+
+        GameObject CampPart(Transform site,string prop,Vector3 offset,float scale)
+        {
+            var part=Instantiate(villageSpawn.parent.Find(prop),site,false);
+            part.localPosition=offset;
+            part.localRotation=Quaternion.identity;
+            part.localScale=Vector3.one*scale;
+            return part.gameObject;
+        }
+
+        internal void UpdateSupplyCamp(TradeBook.Career builder)
+        {
+            bool stocked=builder.paid>0 || builder.stage==TradeBook.Stage.Delivery;
+            bool framed=builder.stage==TradeBook.Stage.Working && builder.steps>0;
+            SupplyCampFrame.SetActive(stocked || framed);
+            SupplyCampStores.SetActive(stocked || framed && builder.operation==1);
         }
 
         internal void Restore(Area area,Stage stage)

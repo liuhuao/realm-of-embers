@@ -122,15 +122,13 @@ namespace Ember
             if (job.Gathers && job.Practicing)
             {
                 if (!BesideWork) return;
-                if (job.Farms && Trades.cropReadyMs!=0)
+                long ready=job.Farms ? Trades.cropReadyMs : job.Trains ? Trades.haulReadyMs : 0;
+                if (cancelOrder && ready>Quest.Mission.elapsedMs)
                 {
-                    if (cancelOrder && Quest.Mission.elapsedMs<Trades.cropReadyMs)
-                    {
-                        Quest.RestUntil(Trades.cropReadyMs);
-                        TradeMessage="休息结束，谷物已经成熟";
-                        Changed();
-                        return;
-                    }
+                    Quest.RestUntil(ready);
+                    TradeMessage=job.Farms ? "休息结束，谷物已经成熟" : "休息结束，驮队已经归来";
+                    Changed();
+                    return;
                 }
                 if (cut!=0)
                 {
@@ -139,6 +137,7 @@ namespace Ember
                 }
                 if (!confirm) return;
                 TradeMessage=Trades.WorkAtSite(job,CutLength,Quest.Mission.elapsedMs);
+                if (job.trade==TradeBook.Trade.Architect) Quest.UpdateSupplyCamp(job);
                 Changed();
                 return;
             }
@@ -166,7 +165,13 @@ namespace Ember
             }
             if (!confirm) return;
             bool delivery=job.stage==Stage.Delivery && (job.Smith || job.Merchant || job.Gathers);
+            var gear=delivery ? Bag.FirstOrderGear(job) : null;
             TradeMessage=Trades.Visit(job,CutLength,Quest.Rebuilt);
+            if (gear is {Owned:false})
+            {
+                Bag.Grant(gear);
+                TradeMessage+="   /   获得 "+gear.Name+"，B 装备";
+            }
             var mission=Quest.Mission;
             if (delivery && mission.Away && !mission.supported)
             {

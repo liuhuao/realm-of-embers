@@ -8,7 +8,7 @@ param(
     [string]$MerchantSnapshots,
     [string]$MerchantFocusSnapshots,
     [string]$GatherSnapshots,
-    [ValidateSet('hunter','miner','woodcutter','fisher','farmer','cook','alchemist')][string]$GatherCareer = 'hunter'
+    [ValidateSet('hunter','miner','woodcutter','fisher','farmer','cook','alchemist','tailor','jeweler','architect','trainer')][string]$GatherCareer = 'hunter'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -24,6 +24,14 @@ function Remove-MerchantFields($Trades) {
 }
 
 function Remove-NewTradeFields($Trades, [int]$Version) {
+    if ($Version -lt 9) { $Trades.PSObject.Properties.Remove('haulReadyMs') }
+    if ($Version -eq 8) { $Trades.gathering = @($Trades.gathering | Select-Object -First 9) }
+    if ($Version -eq 7) { $Trades.gathering = @($Trades.gathering | Select-Object -First 7) }
+    if ($Version -lt 8) {
+        foreach ($career in @($Trades.adventurer,$Trades.smith,$Trades.merchant)+@($Trades.gathering)) {
+            if ($career) { $career.PSObject.Properties.Remove('operation') }
+        }
+    }
     if ($Version -lt 6) { $Trades.PSObject.Properties.Remove('gathering') }
     if ($Version -lt 5) { Remove-MerchantFields $Trades }
     if ($Version -lt 7) {
@@ -54,6 +62,11 @@ function Test-AdventureReload([string]$Case, [string]$Stage, [string]$Fault, [st
     if ($Case -eq 'MerchantRedeem') { $flags += ' -merchantRedeem' }
     if ($Case -eq 'MerchantFocusRedeem') { $flags += ' -merchantFocusRedeem' }
     if ($Case -eq 'GatherRedeem') { $flags += " -gatherRedeem -$GatherCareer" }
+    if ($Case -eq 'GatherOperationResume') { $flags += " -workshopResume -$GatherCareer" }
+    if ($Case -in 'GatherHaulAway','GatherHaulReady') {
+        $flags += ' -haulResume -trainer'
+        if ($Case -eq 'GatherHaulReady') { $flags += ' -haulReady' }
+    }
     if ($Case -in 'GatherCropGrowing','GatherCropRipe') {
         $flags += ' -cropResume -farmer'
         if ($Case -eq 'GatherCropRipe') { $flags += ' -cropRipe' }
@@ -113,6 +126,11 @@ function Test-AdventureReload([string]$Case, [string]$Stage, [string]$Fault, [st
         } elseif ($Fault -eq 'missingGathering') {
             $original.trades.PSObject.Properties.Remove('gathering')
             $content = $original | ConvertTo-Json -Depth 8
+        } elseif ($Fault -eq 'badOperation') {
+            $content = $expected.Replace('"operation": 1','"operation": 2')
+        } elseif ($Fault -eq 'badHaul') {
+            $original.trades.haulReadyMs += 18000
+            $content = $original | ConvertTo-Json -Depth 8
         } else {
             $content = '{'
             [IO.File]::WriteAllText("$file.bak",'{')
@@ -131,7 +149,10 @@ function Test-AdventureReload([string]$Case, [string]$Stage, [string]$Fault, [st
         if (!(Select-String -LiteralPath $log -Pattern "^RESUME $Stage " -Quiet)) { throw "Wrong stage: $Case" }
         # A refresh or payment writes another snapshot after the first round trip.
         $payment = $Case.StartsWith('Ready')
-        $copy = if ($payment -or $Case -in 'TradeRedeem','MissionRedeem','MerchantRedeem','GatherRedeem','GatherCropGrowing','GatherCropRipe' -or ($Stage -eq 'Complete' -and $original.area -ne 'Village')) { "$file.bak" } else { $file }
+        $copy = if ($payment -or $Case -in 'TradeRedeem','MissionRedeem','MerchantRedeem','GatherRedeem','GatherCropGrowing',
+            'GatherCropRipe','GatherOperationResume','GatherHaulAway','GatherHaulReady' -or ($Stage -eq 'Complete' -and $original.area -ne 'Village')) {
+            "$file.bak"
+        } else { $file }
         if ($Case -eq 'TradeRedeem') {
             $reference = [IO.File]::ReadAllText((Join-Path $folderIn 'HandedIn.json')) | ConvertFrom-Json
             $paid = [IO.File]::ReadAllText($file) | ConvertFrom-Json
@@ -176,13 +197,13 @@ function Test-AdventureReload([string]$Case, [string]$Stage, [string]$Fault, [st
             return
         }
         $actual = [IO.File]::ReadAllText($copy)
-        if ($original.version -lt 7) {
+        if ($original.version -lt 9) {
             $migrated = $actual | ConvertFrom-Json
-            $firstNewCareer = if ($original.version -eq 6) { 8 } else { 4 }
-            if ($migrated.version -ne 7 -or $migrated.trades.cropReadyMs -ne 0 -or
-                ($migrated.trades.gathering.trade -join ',') -ne '4,5,6,7,8,9,10' -or
+            $firstNewCareer = switch ($original.version) { 8 { 13 } 7 { 11 } 6 { 8 } default { 4 } }
+            if ($migrated.version -ne 9 -or ($original.version -lt 7 -and $migrated.trades.cropReadyMs -ne 0) -or
+                $migrated.trades.haulReadyMs -ne 0 -or ($migrated.trades.gathering.trade -join ',') -ne '4,5,6,7,8,9,10,11,12,13,14' -or
                 @($migrated.trades.gathering | Where-Object { $_.trade -ge $firstNewCareer -and
-                    ($_.stage -ne 0 -or $_.paid -ne 0 -or $_.steps -ne 0) }).Count) {
+                    ($_.stage -ne 0 -or $_.paid -ne 0 -or $_.steps -ne 0 -or $_.operation -ne 0) }).Count) {
                 throw "Bad gathering migration: $Case"
             }
             if ($original.version -lt 5 -and (!$migrated.trades.merchant -or $migrated.trades.merchant.trade -ne 3 -or
@@ -285,5 +306,17 @@ if ($GatherSnapshots) {
         Test-AdventureReload 'GatherCropRipe' 'Offer' '' 'CropReady'
         Test-AdventureReload 'GatherCropFuture' 'Offer' 'futurePlanting' 'CropGrowing'
         Test-AdventureReload 'GatherCropAfterPacking' 'Offer' 'cropAfterPacking' 'GatherPacked'
+    }
+    if (Test-Path -LiteralPath (Join-Path $GatherSnapshots 'WorkshopHalf.json')) {
+        Test-AdventureReload 'GatherOperationResume' 'Offer' '' 'WorkshopHalf'
+        Test-AdventureReload 'GatherBadOperation' 'Offer' 'badOperation' 'WorkshopHalf'
+    }
+    if (Test-Path -LiteralPath (Join-Path $GatherSnapshots 'WorkshopGear.json')) {
+        Test-AdventureReload 'GatherGear' 'Offer' '' 'WorkshopGear'
+    }
+    if ($GatherCareer -eq 'trainer') {
+        Test-AdventureReload 'GatherHaulAway' 'Offer' '' 'HaulAway'
+        Test-AdventureReload 'GatherHaulReady' 'Offer' '' 'HaulReady'
+        Test-AdventureReload 'GatherBadHaul' 'Offer' 'badHaul' 'HaulAway'
     }
 }

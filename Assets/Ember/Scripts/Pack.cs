@@ -136,6 +136,20 @@ namespace Ember
             game.hud.Notice("获得 "+item.Name+"    /    B 装备");
         }
 
+        internal Item FirstOrderGear(TradeBook.Career job) => job.paid==0 ? job.trade switch {
+            TradeBook.Trade.Tailor => Items[5], TradeBook.Trade.Jeweler => Items[9], _ => null
+        } : null;
+
+        internal void Grant(Item item)
+        {
+            if (item.Drop)
+            {
+                Object.Destroy(item.Drop);
+                item.Drop=null;
+            }
+            item.Owned=true;
+        }
+
         public void Equip(Item item)
         {
             if (!item.Owned || game.Blade.Action!=BladeState.Phase.Free || !game.player.Alive) return;

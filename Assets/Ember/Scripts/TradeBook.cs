@@ -6,7 +6,8 @@ namespace Ember
     [Serializable]
     internal sealed class TradeBook
     {
-        public enum Trade { None, Adventurer, Smith, Merchant, Hunter, Miner, Woodcutter, Fisher, Farmer, Cook, Alchemist }
+        public enum Trade { None, Adventurer, Smith, Merchant, Hunter, Miner, Woodcutter, Fisher, Farmer, Cook, Alchemist,
+            Tailor, Jeweler, Architect, Trainer }
         public enum Stage { New, Training, Report, Qualified, Working, Delivery }
 
         [Serializable]
@@ -14,7 +15,7 @@ namespace Ember
         {
             public Trade trade;
             public Stage stage;
-            public int steps, paid, bonusCoins;
+            public int steps, paid, bonusCoins, operation;
             public Trade used;
             public bool toolsOrder;
 
@@ -23,6 +24,8 @@ namespace Ember
             public bool Gathers => Gathering.IsFieldTrade(trade);
             public bool Produces => trade>=Trade.Farmer;
             public bool Farms => trade==Trade.Farmer;
+            public bool Trains => trade==Trade.Trainer;
+            public int HaulDuration => steps==0 ? 12000 : 18000;
             public int Materials(long readyAt) => Goal-steps-(Farms && readyAt!=0 ? 1 : 0);
             internal Gathering Work => Gathering.Sites[Gathering.Index(trade)];
             public string Title => Gathers ? Work.Title : Merchant ? "商人" : Smith ? "铁匠" : "冒险者";
@@ -76,6 +79,7 @@ namespace Ember
                     !Learned && paid!=0 || steps<0) return false;
                 if (used!=Trade.None && !((Smith || Merchant) && stage==Stage.Delivery && used==Trade.Smith)) return false;
                 if (toolsOrder && !(Merchant && (stage==Stage.Working || stage==Stage.Delivery))) return false;
+                if (operation!=0 && !(operation==1 && Practicing && Gathers && Work.Staged)) return false;
                 if (Practicing) return Smith || Merchant || Gathers ? steps<Goal : steps<=Goal;
                 return steps==(stage==Stage.Report ? 1 : stage==Stage.Delivery ? Goal : 0);
             }
@@ -89,6 +93,7 @@ namespace Ember
         public int leather;
         public long marketCost;
         public long cropReadyMs;
+        public long haulReadyMs;
         internal const int BuyPrice=4, SellPrice=2, StockLimit=99;
         internal const int GrowthMs=20000;
         internal static int Count => 3+Gathering.Sites.Length;
@@ -169,16 +174,33 @@ namespace Ember
                 if (elapsedMs<cropReadyMs) return "谷物仍在生长，可以在苗圃休息";
                 cropReadyMs=0;
             }
+            else if (job.Trains && haulReadyMs!=0)
+            {
+                if (elapsedMs<haulReadyMs) return "驮队仍在路上，可在驮队场休息";
+                haulReadyMs=0;
+            }
             else
             {
                 if (choice!=work.CorrectChoice(job)) return job.Produces ?
                     "选择不合要求，本批来料已保留，可重新选择" : "判断有误，本次未取得"+work.Product+"，可重新选择";
+                if (work.Staged && job.operation==0)
+                {
+                    string action=work.Current(job).Action;
+                    job.operation=1;
+                    return $"{action}完成，可以{work.Current(job).Action}";
+                }
                 if (job.Farms)
                 {
                     cropReadyMs=elapsedMs+GrowthMs;
                     return "已播下一份种子，谷物将在 20 分钟后成熟";
                 }
+                if (job.Trains)
+                {
+                    haulReadyMs=elapsedMs+job.HaulDuration;
+                    return $"驮队已出发，约 {job.HaulDuration/1000} 分钟后归来";
+                }
             }
+            job.operation=0;
             if (++job.steps==job.Goal) Finish(job);
             string collected=job.trade==Trade.Hunter ? "已标记兽径并取得兽肉" : "已取得"+work.Product;
             return job.Practicing ? $"{collected}   ·   {job.steps} / {job.Goal}" :

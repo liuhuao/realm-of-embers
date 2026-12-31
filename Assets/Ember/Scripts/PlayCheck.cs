@@ -917,6 +917,18 @@ namespace Ember
                 yield break;
             }
             Check(game.Save.Warning==null,"save after reload");
+            if (args.Contains("-workshopResume"))
+            {
+                yield return ResumeWorkshop();
+                Exit(0);
+                yield break;
+            }
+            if (args.Contains("-haulResume"))
+            {
+                yield return ResumeHaul();
+                Exit(0);
+                yield break;
+            }
             if (args.Contains("-cropResume"))
             {
                 yield return ResumeCrop();

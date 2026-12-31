@@ -8,9 +8,11 @@ namespace Ember
     public sealed partial class Hud
     {
         Image tradesPanel, tradeAction;
-        readonly Image[] tradeCards=new Image[TradeBook.Count], stripes=new Image[TradeBook.Count];
-        readonly TextMeshProUGUI[] skillLines=new TextMeshProUGUI[TradeBook.Count], jobLines=new TextMeshProUGUI[TradeBook.Count];
-        TextMeshProUGUI purse, tradeTitle, tradeState, tradeBody, tradeKey, tradeNote, focusLine, focusEffect;
+        const int VisibleTrades=10;
+        readonly Image[] tradeCards=new Image[VisibleTrades], stripes=new Image[VisibleTrades];
+        readonly TextMeshProUGUI[] tradeNames=new TextMeshProUGUI[VisibleTrades],
+            skillLines=new TextMeshProUGUI[VisibleTrades], jobLines=new TextMeshProUGUI[VisibleTrades];
+        TextMeshProUGUI purse, tradeTitle, tradeState, tradeBody, tradeKey, tradeNote, focusLine, focusEffect, tradePosition;
         bool tradeDirty=true;
 
         void BuildTrades(Transform canvas,Vector2 mid)
@@ -31,11 +33,11 @@ namespace Ember
                 tradeCards[i]=Box(page,mid,-293,150-32*i,282,29,ink);
                 var card=tradeCards[i].transform;
                 stripes[i]=Box(card,mid,-139,0,4,29,amber);
-                Label(card,mid,-84,0,78,34,game.Trades.Page(i).Title,19,ivory,left);
+                tradeNames[i]=Label(card,mid,-84,0,78,34,"",19,ivory,left);
                 skillLines[i]=Label(card,mid,6,0,95,32,"",14,pale,left);
                 jobLines[i]=Label(card,mid,83,0,92,32,"",14,sea,right);
             }
-            Label(page,mid,-292,-171,282,32,"W / S    切换职业",16,pale);
+            tradePosition=Label(page,mid,-292,-171,282,32,"",16,pale);
             var detail=Box(page,mid,154,11,560,274,Hex("13313b")).transform;
             tradeTitle=Label(detail,mid,-51,94,402,42,"",25,ivory,left);
             tradeState=Label(detail,mid,176,94,150,32,"",16,sea,right);
@@ -48,6 +50,9 @@ namespace Ember
             focusEffect=Label(page,mid,154,-156,552,32,"",16,pale,right);
             Box(page,mid,0,-191,864,1,Hex("426069"));
             tradeNote=Label(page,mid,-113,-231,640,40,"",17,amber,left);
+            tradeNote.enableAutoSizing=true;
+            tradeNote.fontSizeMin=14;
+            tradeNote.fontSizeMax=17;
             Label(page,mid,329,-231,208,40,"V / Esc    返回",17,pale,right);
             tradesPanel.gameObject.SetActive(false);
         }
@@ -67,12 +72,15 @@ namespace Ember
             var job=game.Page;
             var mission=game.Quest.Mission;
             purse.text=$"{mission.Clock}      专精  ·  {book.Focus}      铜币  {game.Coins}";
+            int start=Mathf.Clamp(game.Selected-VisibleTrades+1,0,TradeBook.Count-VisibleTrades);
+            tradePosition.text=$"W / S    切换职业      {game.Selected+1} / {TradeBook.Count}";
             for (int i=0;i<tradeCards.Length;i++)
             {
-                var career=book.Page(i);
+                var career=book.Page(start+i);
                 bool selected=career==job;
                 stripes[i].enabled=selected;
                 tradeCards[i].color=selected ? Hex("20505a") : Hex("112e38");
+                tradeNames[i].text=career.Title;
                 skillLines[i].text=career.Learned ? $"{career.Rank} · {career.Skill}" : career.Mentor;
                 jobLines[i].text=career.Progress;
                 jobLines[i].color=selected ? amber : sea;
@@ -150,6 +158,7 @@ namespace Ember
         void DrawGathering(TradeBook book,TradeBook.Career job,Expedition mission)
         {
             var work=job.Work;
+            var operation=work.Current(job);
             string location=Gathering.Directions(Gathering.Index(job.trade))+"的"+work.Site;
             bool canAct=job.Practicing ? game.BesideWork : game.BesideMentor;
             string key;
@@ -158,7 +167,7 @@ namespace Ember
                 case Stage.New:
                     tradeBody.text=job.Produces ?
                         $"向公会使者免费领来料，去{location}。\n做出 1 份{work.Product}，再回公会报到。\n零本金   ·   无需学习其他职业" :
-                        $"向公会使者领借用工具，去{location}。\n完成 1 次{work.Action}，再回公会报到。\n无需铜币   ·   无需出村";
+                        $"向公会使者领借用工具，去{location}。\n完成 1 次{operation.Action}，再回公会报到。\n无需铜币   ·   无需出村";
                     key=job.Produces ? "Enter    领取练习与来料" : "Enter    领取工具和练习";
                     break;
                 case Stage.Report:
@@ -173,6 +182,7 @@ namespace Ember
                     break;
                 case Stage.Delivery:
                     tradeBody.text=$"{work.Product}已备齐   ·   {job.steps} / {job.Goal} 份\n回公会使者处交付。";
+                    if (game.Bag.FirstOrderGear(job) is {Owned:false} gear) tradeBody.text+="\n首单另赠"+gear.Name;
                     key=$"Enter    交付并领取 {job.Fee+job.Extra(book.active)} 铜币";
                     break;
                 default:
@@ -187,15 +197,24 @@ namespace Ember
                                 $"{stock}\n谷物生长中，约 {(ready-mission.elapsedMs+999)/1000} 分钟后成熟。\n可以休息或离开苗圃继续经营。";
                             key=mature ? "Enter    收获" : "R    休息至成熟";
                         }
+                        else if (job.Trains && book.haulReadyMs!=0)
+                        {
+                            long remaining=book.haulReadyMs-mission.elapsedMs;
+                            string status=remaining<=0 ? "驮队已经归来。" :
+                                $"驮队在途，约 {(remaining+999)/1000} 分钟后归来。\n可以休息或离开驮队场继续经营。";
+                            tradeBody.text=$"已接收补给 {job.steps} / {job.Goal}   ·   {(job.steps==0 ? "轻装队" : "重载队")}\n{status}";
+                            key=remaining<=0 ? "Enter    接收补给" : "R    休息至归队";
+                        }
                         else
                         {
-                            tradeBody.text=$"{stock}\n{work.Clue}\n当前选择   /   {work.Sign(job,game.CutLength)}";
-                            key=$"A / D    选择方案          Enter    {work.Action}";
+                            string phase=work.Staged ? $"   ·   工序 {job.operation+1} / 2" : "";
+                            tradeBody.text=$"{stock}{phase}\n{operation.Clue}\n当前选择   /   {work.Sign(job,game.CutLength)}";
+                            key=$"A / D    选择方案          Enter    {operation.Action}";
                         }
                         break;
                     }
-                    tradeBody.text=$"{work.Clue}\n{work.Product}   {job.steps} / {job.Goal}      观察：{work.Sign(job,game.CutLength)}\n线索   {game.CutLength} / 3";
-                    key=$"A / D    查看线索          Enter    {work.Action}";
+                    tradeBody.text=$"{operation.Clue}\n{work.Product}   {job.steps} / {job.Goal}      观察：{work.Sign(job,game.CutLength)}\n线索   {game.CutLength} / 3";
+                    key=$"A / D    查看线索          Enter    {operation.Action}";
                     break;
             }
             tradeKey.text=canAct ? key : job.Practicing ? "前往"+location+"，按 F 开工" : "到村西公会使者旁按 V";
