@@ -46,10 +46,8 @@ namespace Ember
             var spot=game.Quest.envoy.position;
             yield return Walk(spot.x,spot.z-1.15f);
             game.OpenTrades();
-            game.TradeInput(step:1);
-            game.TradeInput(step:1);
             var job=game.Trades.merchant;
-            Check(game.BesideMentor && game.Page==job,"merchant delivery available at the guild");
+            Check(game.BesideMentor && game.Page==job,"guild opens directly on the merchant delivery");
             yield return null;
             Shot("merchant-delivery");
             int paid=job.paid;

@@ -297,6 +297,9 @@ namespace Ember
             game.TradeInput(confirm:true);
             Check(job.stage==Stage.Training && job.steps==0,"cannot gather at the guild");
             game.TradeInput(close:true);
+            yield return null;
+            Check(game.GuideCareer==job,"village guide points to the active lesson before any specialty is equipped");
+            Shot("gathering-route");
             yield return GatheringSite(job);
             Shot("gathering-worksite");
             SelectGatheringSign(job,false);

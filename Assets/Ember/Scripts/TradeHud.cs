@@ -13,6 +13,7 @@ namespace Ember
         readonly TextMeshProUGUI[] tradeNames=new TextMeshProUGUI[VisibleTrades],
             skillLines=new TextMeshProUGUI[VisibleTrades], jobLines=new TextMeshProUGUI[VisibleTrades];
         TextMeshProUGUI purse, tradeTitle, tradeState, tradeBody, tradeKey, tradeNote, focusLine, focusEffect, tradePosition;
+        TextMeshProUGUI secondLine, secondEffect, careerGoal;
         bool tradeDirty=true;
 
         void BuildTrades(Transform canvas,Vector2 mid)
@@ -38,7 +39,7 @@ namespace Ember
                 jobLines[i]=Label(card,mid,83,0,92,32,"",14,sea,right);
             }
             tradePosition=Label(page,mid,-292,-171,282,32,"",16,pale);
-            var detail=Box(page,mid,154,11,560,274,Hex("13313b")).transform;
+            var detail=Box(page,mid,154,24,560,256,Hex("13313b")).transform;
             tradeTitle=Label(detail,mid,-51,94,402,42,"",25,ivory,left);
             tradeState=Label(detail,mid,176,94,150,32,"",16,sea,right);
             Box(detail,mid,0,62,500,1,Hex("355762"));
@@ -46,9 +47,12 @@ namespace Ember
             tradeBody.lineSpacing=15;
             tradeAction=Box(detail,mid,0,-87,502,50,amber);
             tradeKey=Label(tradeAction.transform,mid,0,0,494,42,"",18,ink);
-            focusLine=Label(page,mid,154,-156,552,32,"",17,sea,left);
-            focusEffect=Label(page,mid,154,-156,552,32,"",16,pale,right);
-            Box(page,mid,0,-191,864,1,Hex("426069"));
+            focusLine=Label(page,mid,14,-124,272,24,"",17,sea,left);
+            focusEffect=Label(page,mid,298,-124,264,24,"",16,pale,right);
+            secondLine=Label(page,mid,14,-149,272,24,"",17,sea,left);
+            secondEffect=Label(page,mid,298,-149,264,24,"",16,pale,right);
+            careerGoal=Label(page,mid,154,-176,552,26,"",16,amber,left);
+            Box(page,mid,0,-199,864,1,Hex("426069"));
             tradeNote=Label(page,mid,-113,-231,640,40,"",17,amber,left);
             tradeNote.enableAutoSizing=true;
             tradeNote.fontSizeMin=14;
@@ -85,8 +89,14 @@ namespace Ember
                 jobLines[i].text=career.Progress;
                 jobLines[i].color=selected ? amber : sea;
             }
-            tradeTitle.text=job.Learned ? job.Order : job.Lesson;
+            tradeTitle.text=job.contract ? job.Contract.Title : job.Learned ? job.Order : job.Lesson;
             tradeState.text=job.Progress;
+            DrawSpecialties(book,job);
+            if (game.ViewingContract)
+            {
+                DrawContract(book,job);
+                return;
+            }
             if (job.Gathers)
             {
                 DrawGathering(book,job,mission);
@@ -116,14 +126,14 @@ namespace Ember
                 case Stage.Qualified:
                     tradeBody.text=(smith ? "按三处缺口量裁皮带，为巡卫修好护甲。\n来料加工   ·   提供 6 格皮带" :
                         "为村口守卫演示进退，命中木靶三次再闪避。\n村西练习场   ·   无需耗材")+
-                        $"\n报酬   /   {job.Fee} 铜币    熟练度 +15";
+                        $"\n{OrdinaryPay(job,book)}";
                     key="Enter    接取订单";
                     break;
                 case Stage.Delivery:
                     tradeBody.text=(smith ? "护甲已修好   ·   皮带用量 "+(job.used==TradeBook.Trade.Smith ? "5 / 6 格" : "6 / 6 格") : "南门演练完成   ·   命中与闪避均已达标")+
-                        $"\n{(smith ? "净酬" : "基础报酬")} {job.Fee} 铜币{(smith ? "（已扣运费 4）" : "")}    熟练度 +15\n"+
-                        job.Benefit(book.active);
-                    key=$"Enter    交付并领取 {job.Fee+job.Extra(book.active)} 铜币";
+                        "\n熟练度 +15\n"+
+                        job.Benefit(book.Primary);
+                    key=$"Enter    交付并领取 {job.OrderPay(book.Primary)} 铜币";
                     break;
                 default:
                     if (smith)
@@ -146,8 +156,6 @@ namespace Ember
             tradeKey.text=key;
             tradeAction.color=canAct ? amber : Hex("20454d");
             tradeKey.color=canAct ? Hex("102630") : ivory;
-            focusLine.text=job.Specialty+"   /   "+(!job.Learned ? "待解锁" : book.active==job.trade ? "已启用" : "X 启用");
-            focusEffect.text=smith ? "完工时节省皮带   ·   折价 6 铜币" : "交付时护运   ·   加收 4 铜币";
             tradeNote.text=game.TradeMessage!="" ? game.TradeMessage :
                 smith && mission.Away && !mission.supported ? $"交付一单修甲支援远征   ·   提前 1 小时   ·   归队多得 {Expedition.Bonus} 铜币" :
                 smith && game.Quest.CanDispatch && !mission.Away ? job.paid>0 ?
@@ -176,14 +184,15 @@ namespace Ember
                     break;
                 case Stage.Qualified:
                     tradeBody.text=job.Produces ?
-                        $"公会供给 2 份来料，在{location}开工。\n报酬 {job.Fee} 铜币   ·   熟练度 +15\n已交付 {job.paid} 单" :
-                        $"到{location}采集 2 份{work.Product}。\n报酬 {job.Fee} 铜币   ·   熟练度 +15\n已交付 {job.paid} 单";
+                        $"公会免费供给 2 份来料，在{location}开工。\n{OrdinaryPay(job,book)}\n已交付 {job.paid} 单" :
+                        $"到{location}采集 2 份{work.Product}。\n{OrdinaryPay(job,book)}\n已交付 {job.paid} 单";
                     key=job.Produces ? "Enter    接单并领取来料" : "Enter    接取采集订单";
                     break;
                 case Stage.Delivery:
                     tradeBody.text=$"{work.Product}已备齐   ·   {job.steps} / {job.Goal} 份\n回公会使者处交付。";
                     if (game.Bag.FirstOrderGear(job) is {Owned:false} gear) tradeBody.text+="\n首单另赠"+gear.Name;
-                    key=$"Enter    交付并领取 {job.Fee+job.Extra(book.active)} 铜币";
+                    else tradeBody.text+="\n"+job.Benefit(book.Primary);
+                    key=$"Enter    交付并领取 {job.OrderPay(book.Primary)} 铜币";
                     break;
                 default:
                     if (job.Produces)
@@ -220,8 +229,6 @@ namespace Ember
             tradeKey.text=canAct ? key : job.Practicing ? "前往"+location+"，按 F 开工" : "到村西公会使者旁按 V";
             tradeAction.color=canAct ? amber : Hex("20454d");
             tradeKey.color=canAct ? ink : ivory;
-            focusLine.text=work.Specialty+"   /   "+(!job.Learned ? "待解锁" : book.active==job.trade ? "已启用" : "X 启用");
-            focusEffect.text="本职业交付   ·   专精加收 4 铜币";
             tradeNote.text=game.TradeMessage!="" ? game.TradeMessage :
                 mission.Away && !mission.supported ? "再交一份订单可支援远征   ·   提前 1 小时归队" :
                 job.trade==TradeBook.Trade.Hunter && job.Practicing && game.Quest.Progress>=Journey.Stage.Ready ?
@@ -241,12 +248,10 @@ namespace Ember
                 tradeKey.text="A 买入 / D 卖出     Enter 成交     C 返回订单";
                 tradeAction.color=amber;
                 tradeKey.color=ink;
-                focusLine.text="";
-                focusEffect.text="";
                 tradeNote.text=game.TradeMessage;
                 return;
             }
-            if (job.Learned)
+            if (job.Learned && !job.contract)
                 tradeTitle.text=(job.stage==Stage.Qualified ? game.Quest.Rebuilt : job.toolsOrder) ?
                     "工坊工具配送" : "巡卫防护用品配送";
             string key;
@@ -261,13 +266,13 @@ namespace Ember
                     key="Enter    回报并结算寄售";
                     break;
                 case Stage.Qualified:
-                    tradeBody.text="商队每单供 3 份来料，无需垫款。\n报价后委托加工，去公会使者处送货。\n净酬 20 铜币（已扣运费 4）   ·   熟练度 +15";
+                    tradeBody.text="商队每单供 3 份来料，报价后委托加工。\n送至公会使者处，基础报酬已扣运费 4 铜。\n"+OrdinaryPay(job,book);
                     key="Enter    接单并领料";
                     break;
                 case Stage.Delivery:
                     tradeBody.text=$"整箱物资已打包   ·   用料 {(job.used==TradeBook.Trade.Smith ? "2 / 3" : "3 / 3")} 份\n"+
-                        $"净酬 {job.Fee} 铜币（已扣运费 4）   ·   熟练度 +15\n"+job.Benefit(book.active);
-                    key=$"Enter    配送并领取 {job.Fee+job.Extra(book.active)} 铜币";
+                        "熟练度 +15\n"+job.Benefit(book.Primary);
+                    key=$"Enter    配送并领取 {job.OrderPay(book.Primary)} 铜币";
                     break;
                 default:
                     if (job.steps==0)
@@ -281,7 +286,7 @@ namespace Ember
                     else
                     {
                         tradeBody.text="报价已确认   ·   来料 3 份\n"+
-                            (book.active==TradeBook.Trade.Smith ? "巧修启用   /   用 2 份来料加工，余料折价。" : "用 3 份来料加工，打包为一箱巡卫物资。")+
+                            (!job.contract && book.Primary==TradeBook.Trade.Smith ? "巧修启用   /   用 2 份来料加工，余料折价。" : "用 3 份来料加工并装箱。")+
                             "\n加工完成后可配送。";
                         key="Enter    委托加工并装箱";
                     }
@@ -292,13 +297,54 @@ namespace Ember
                 "到公会使者旁打开手册，切到商人页配送" : "请到水井东南的行商旁按 V";
             tradeAction.color=canAct ? amber : Hex("20454d");
             tradeKey.color=canAct ? Hex("102630") : ivory;
-            focusLine.text="配送   /   "+(!job.Learned ? "待解锁" : book.active==job.trade ? "已启用" : "X 启用");
-            focusEffect.text=game.AtMerchant ? "C 货铺"+(job.stage==Stage.Working ? "    R 撤回订单" : "") :
-                "拼车免 4 铜币运费   ·   每单限一种专精";
             tradeNote.text=game.TradeMessage!="" ? game.TradeMessage :
+                game.AtMerchant ? "C 货铺"+(job.stage==Stage.Working ? "    R 撤回订单" : "") :
                 mission.Away && !mission.supported ? "配送一箱物资可支援远征   ·   提前 1 小时归队" :
                 job.paid>0 ? "已为远征备货   ·   商队会为下一单继续供料" : "交付一单可为远征备货";
         }
+
+        void DrawSpecialties(TradeBook book,TradeBook.Career job)
+        {
+            if (game.AtMarket)
+            {
+                focusLine.text=focusEffect.text=secondLine.text=secondEffect.text=careerGoal.text="";
+                return;
+            }
+            bool primary=book.Primary==job.trade, second=book.WaivesPreparation(job);
+            focusLine.color=primary ? sea : pale;
+            secondLine.color=second ? sea : pale;
+            focusLine.text=job.Specialty+"   ·   "+(!job.Learned ? "入门后解锁" : primary ? "已启用" : "X 启用");
+            focusEffect.text=job.Smith ? "普通修甲或加工节料折价 +6 铜" : job.Merchant ? "普通修甲或配送免运费 4 铜" :
+                job.Gathers ? "本职普通交付加收 4 铜" : "普通交付加收 4 铜";
+            secondLine.text=job.Contract.Specialty+"   ·   "+(!job.SecondUnlocked ?
+                $"交付 {CareerContract.SpecialtyOrders} 单解锁" : second ? "已启用" : primary ? "X 切换" : "X 先启用本职");
+            secondEffect.text="接本职经营委托免备料费 8 铜";
+            careerGoal.text=game.CanOfferContract ?
+                (game.ViewingContract ? "T 返回普通订单     " : "T 查看经营委托     ")+job.Contract.Progress(job.contracts) :
+                game.Quest.Progress<Journey.Stage.Complete ? "结章后可筹办"+job.Contract.Goal :
+                job.paid<CareerContract.UnlockOrders ? $"交付 {job.paid} / {CareerContract.UnlockOrders} 单后可筹办{job.Contract.Goal}" :
+                job.Contract.Progress(job.contracts);
+        }
+
+        void DrawContract(TradeBook book,TradeBook.Career job)
+        {
+            var contract=job.Contract;
+            bool waive=book.WaivesPreparation(job), canAct=game.BesideMentor;
+            int award=CareerContract.AwardFor(job.contracts+1)-CareerContract.AwardFor(job.contracts);
+            tradeTitle.text=contract.Title;
+            tradeState.text="经营委托";
+            tradeBody.text=contract.Brief+"\n当前方案   /   "+contract.Plan(job,game.CutLength)+"\n"+
+                $"净得 {job.ContractPay(waive)} 铜   ·   {(waive ? "免备料费" : "交付时扣备料费 8 铜")}"+
+                (award>0 ? $"   ·   含里程碑奖 {award}" : "");
+            tradeKey.text=canAct ? "A / D    选择方案          Enter    接取委托" : $"到{job.Mentor}旁按 V 接取";
+            tradeAction.color=canAct ? amber : Hex("20454d");
+            tradeKey.color=canAct ? ink : ivory;
+            tradeNote.text=game.TradeMessage!="" ? game.TradeMessage :
+                $"普通单预计 {job.OrdinaryQuote(book.Primary)} 铜   ·   公会供料   ·   接单时确认减免";
+        }
+
+        static string OrdinaryPay(TradeBook.Career job,TradeBook book) =>
+            $"预计实收 {job.OrdinaryQuote(book.Primary)} 铜   ·   基础 {job.Fee} 铜   ·   熟练度 +15";
 
         static int QuotePrice(int option) => 28+option*4;
     }

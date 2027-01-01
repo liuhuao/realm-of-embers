@@ -64,7 +64,7 @@ namespace Ember
     // Only stable content names cross the file boundary. Combat resumes at a safe spawn.
     internal sealed class AdventureSave
     {
-        const int Version=10;
+        const int Version=11;
         [Serializable]
         sealed class Loot
         {
@@ -134,6 +134,7 @@ namespace Ember
             if (ready<0 || ready!=0 && (!data.trades.Page((int)TradeBook.Trade.Farmer-1).Practicing ||
                 ready<TradeBook.GrowthMs || ready-TradeBook.GrowthMs>data.mission.elapsedMs) ||
                 !BrokenBridge.Valid(data.bridge,stage,data.trades) ||
+                !data.trades.ValidContracts(stage==Journey.Stage.Complete) ||
                 data.trades.marketCost>data.trades.Income+data.mission.Earned+(data.bridge=="None" ? 0 : BrokenBridge.Reward) ||
                 data.trades.merchant.toolsOrder && stage<Journey.Stage.Repaired ||
                 !data.mission.Valid(stage,data.trades,data.defeated.Contains(game.Quest.king.name)) ||
@@ -225,9 +226,10 @@ namespace Ember
             }
             if (data!=null && data.version==9)
             {
-                data.version=Version;
+                data.version=10;
                 data.bridge="None";
             }
+            if (data!=null && data.version==10) data.version=11;
             return Valid(data) ? data : null;
         }
 

@@ -22,6 +22,7 @@ namespace Ember
         readonly bool guildCheck=args.Contains("-guildCheck");
         int initialQuality;
         readonly System.Collections.Generic.List<float> times=new();
+        readonly System.Collections.Generic.List<float> villageTimes=new();
 
         internal static string SaveFolder() => Path.Combine(Directory.GetCurrentDirectory(),Application.isEditor ? "Logs/PlayChecks" : "PlayChecks",
             args.Contains("-resumeCheck") ? "Resume" : Guid.NewGuid().ToString("N"));
@@ -39,6 +40,7 @@ namespace Ember
             start=Time.realtimeSinceStartup;
             Application.logMessageReceived+=CountError;
             StartCoroutine(args.Contains("-resumeCheck") ? Resume() :
+                args.Contains("-specialtyCheck") ? SpecialtyTrial() :
                 args.Contains("-gatherCheck") ? GatheringTrial() :
                 args.Contains("-expeditionCheck") ? ExpeditionTrial() :
                 args.Contains("-merchantCheck") ? MerchantTrial() :
@@ -57,7 +59,11 @@ namespace Ember
         {
             if (done) return;
             if (measure && game.Quest.Progress!=Journey.Stage.Offer && !game.Browsing && !game.Paused && !game.AtBoard)
-                times.Add(Time.unscaledDeltaTime*1000);
+            {
+                float ms=Time.unscaledDeltaTime*1000;
+                times.Add(ms);
+                if (game.Quest.InVillage && !game.AtTrades && !game.AtCommission) villageTimes.Add(ms);
+            }
             if (errors>0) Exit(1);
             else if (Time.realtimeSinceStartup-start>(guildCheck || args.Contains("-naturalReturn") ? 240 : 150))
             {
@@ -75,11 +81,10 @@ namespace Ember
                 QualitySettings.SetQualityLevel(initialQuality);
                 Debug.Log("TRIAL QUALITY restored "+QualitySettings.GetQualityLevel());
             }
-            if (measure && times.Count>0)
+            if (measure)
             {
-                times.Sort();
-                float Percentile(float p) => times[Mathf.CeilToInt(times.Count*p)-1];
-                Debug.Log($"TIMING {Screen.width}x{Screen.height} quality={QualitySettings.GetQualityLevel()} vsync={QualitySettings.vSyncCount} cap={Application.targetFrameRate} n={times.Count} mean={times.Average():F3} p50={Percentile(.5f):F3} p95={Percentile(.95f):F3} p99={Percentile(.99f):F3} max={times.Last():F3} over33={times.Count(t=>t>33.333f)} ms");
+                ReportTiming("TIMING",times);
+                ReportTiming("TIMING VILLAGE",villageTimes);
             }
             Debug.Log($"TRIAL EXIT {code} errors={errors} frames={samples} meanFps={samples/Mathf.Max(.001f,sampleSeconds):F1}");
 #if UNITY_EDITOR
@@ -87,6 +92,14 @@ namespace Ember
 #else
             Application.Quit(code);
 #endif
+        }
+
+        static void ReportTiming(string label,System.Collections.Generic.List<float> frames)
+        {
+            if (frames.Count==0) return;
+            frames.Sort();
+            float Percentile(float p) => frames[Mathf.CeilToInt(frames.Count*p)-1];
+            Debug.Log($"{label} {Screen.width}x{Screen.height} quality={QualitySettings.GetQualityLevel()} vsync={QualitySettings.vSyncCount} cap={Application.targetFrameRate} n={frames.Count} mean={frames.Average():F3} p50={Percentile(.5f):F3} p95={Percentile(.95f):F3} p99={Percentile(.99f):F3} max={frames.Last():F3} over33={frames.Count(t=>t>33.333f)} ms");
         }
 
         void Check(bool ok,string text)
@@ -602,6 +615,7 @@ namespace Ember
                                 trip.TickClock((trip.Mission.DueMs-trip.Mission.elapsedMs+1)/1000f);
                                 Check(trip.Progress==Journey.Stage.AtGuild && !trip.HasEmber &&
                                     boss.Unit.Alive && boss.Engaged && game.Coins==54,"guild reserves ember during combat");
+                                Check(trip.Objective(game.Elite.Alive,game.Bag).Contains("地牢南门"),"arrival points to the exit while the throne gate is blocked");
                             }
                             Check(boss.InStrike(hero.Position) && !boss.InStrike(boss.Unit.Position-boss.Unit.Forward),
                                 "sweep leaves back safe");
@@ -634,6 +648,7 @@ namespace Ember
                 if (guildFirst)
                 {
                     Check(!trip.HasEmber && game.Coins==54,"personal victory leaves guild custody intact");
+                    Check(trip.Objective(game.Elite.Alive,game.Bag).Contains("王座后"),"arrival points to the throne gate once it opens");
                     Snapshot(Journey.Stage.AtGuild,"Reserved");
                 }
                 else if (round==0) Snapshot(Journey.Stage.Carrying);
@@ -680,6 +695,7 @@ namespace Ember
         {
             var trip=game.Quest;
             var bag=game.Bag;
+            int defeats=game.Record.defeats;
             Check(!trip.Workshop.activeSelf && !bag.Ember.Owned && trip.HasEmber,"cold forge and one ember");
             yield return Use(trip.smith);
             Check(trip.Rebuilt && trip.Workshop.activeSelf && !trip.HasEmber && !bag.Ember.Owned,"fire lit with one ember");
@@ -726,7 +742,7 @@ namespace Ember
                 "rematch applied forged damage "+(basic+attack+Pack.EmberPower));
             Snapshot(Journey.Stage.Complete);
             Check(hero.MaxHP==hp+game.rules.levelHealth &&
-                trip.Level==2 && !trip.HasEmber && game.Record.defeats>0,"single level reward and recorded defeat");
+                trip.Level==2 && !trip.HasEmber && game.Record.defeats==defeats,"single level reward preserves the defeat record");
             Shot("14-trial");
             var record=game.Record;
             float elapsed=record.Seconds;
@@ -922,6 +938,20 @@ namespace Ember
                 yield break;
             }
             Check(game.Save.Warning==null,"save after reload");
+            if (args.Contains("-rebuildCheck"))
+            {
+                Check(trip.InVillage && trip.Progress==Journey.Stage.Returned,"returned legacy journey is ready for both rebuilds");
+                if (BrokenBridge.Plans(game.Trades).Length==0) yield return BridgeAdventurer();
+                yield return Rebuild(bag.Weapon);
+                Exit(0);
+                yield break;
+            }
+            if (args.Contains("-specialtyCheck"))
+            {
+                yield return ContractResume();
+                Exit(0);
+                yield break;
+            }
             if (args.Contains("-bridgeCheck"))
             {
                 yield return BridgeTrial();

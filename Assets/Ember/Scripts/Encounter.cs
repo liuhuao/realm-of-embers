@@ -116,7 +116,7 @@ namespace Ember
                     key.rKey.wasPressedThisFrame,key.escapeKey.wasPressedThisFrame);
                 else TradeInput(step,cut,key.xKey.wasPressedThisFrame,key.enterKey.wasPressedThisFrame,
                     key.vKey.wasPressedThisFrame || key.escapeKey.wasPressedThisFrame,
-                    key.cKey.wasPressedThisFrame,key.rKey.wasPressedThisFrame);
+                    key.cKey.wasPressedThisFrame,key.rKey.wasPressedThisFrame,key.tKey.wasPressedThisFrame);
                 return;
             }
             if (key.vKey.wasPressedThisFrame && !Paused && !Browsing && !AtBoard && player.Alive)

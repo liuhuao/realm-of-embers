@@ -1,6 +1,10 @@
 # 余烬之境 · 冷炉余光
 
-原创 3D 单机动作 RPG 第十二阶段试玩版「断桥重连」，版本 0.12.0。十四门职业可在新档学习。
+原创 3D 单机动作 RPG 第十四阶段试玩版，版本 0.14.0。十四门职业可在新档学习。
+
+**村内指引**　有进行中的入门练习或订单时，右上角会提示工位、导师或交付地点。物资打包后，在公会使者旁按 V 会直接打开商人交付页。接单前可在手册对照普通单预计实收和经营委托净酬。
+
+**长期经营**　结章且交过至少两单后，在本职导师旁打开百业手册，按 T 比较普通订单与经营委托。经营委托用 A/D 选择备料或路线，Enter 接取，随后按本职工序完成交付。交过四单后解锁第二专精，在本职页按 X 切换。每职有独立的经营里程碑，交付第 1、3、6、10 份经营委托时领取奖励。
 
 **断桥重连**　完成「冷炉余光」后，从哨所篝火往北，沿石道左侧的林缘到西侧断桥。靠近任一桥头按 F。W/S 切换已学职业，A/D 选做法，Enter 确认。完成一道本职工序后，村民会搭通两岸，并发放 30 铜币。之后可步行往返，刷新、败退和读档均保留近路。
 
@@ -14,7 +18,7 @@
 
 **铁匠路线**　向村西公会使者按 F 接委托，找村东铁匠按 F 打听炉火。铁匠旁按 V、Enter 拜师，A/D 调整皮带长度，Enter 裁切、回报、接单。交付一单巡卫护甲后回使者处按 F、Enter 派队。旧档已交的订单也算。可按 Esc 继续经营、再交一单修甲支援，或在远征面板按 R 休息至归队。按 Enter 取火种，再找铁匠按 F 点炉、锻造焰心石、开始热锻。A/D 调温，Enter 检验三道工序，最后按 Enter 交货。
 
-**百业手册**　靠近导师按 V 打开手册，W/S 浏览十四门职业，X 切换已学专精，V 或 Esc 关闭。导师提供练习材料，各职都可先于主线入行。公会使者南侧有冒险者练习木靶。
+**百业手册**　靠近导师按 V 打开手册，W/S 浏览十四门职业，X 启用或切换本职专精，V 或 Esc 关闭。全角色共用一个专精位。导师提供练习材料，各职都可先于主线入行。公会使者南侧有冒险者练习木靶。
 
 完成主线后，回栖火村找公会使者按 F，选择「石道清剿」或「王座追猎」。用 W/S 或方向键上下选择，Enter 接取、换单或交付，Esc 返回。先后顺序自由，换单保留进度。每份悬赏只能交付一次，依次晋升铜章、银章。
 
@@ -33,7 +37,7 @@
 
 游戏自动保存到 `%USERPROFILE%\AppData\LocalLow\Ember Workshop\EmberRealm\journey.json`，上一个有效版本为 `journey.json.bak`。再次打开会从所在区域安全点继续。想重玩时先退出，将这两个文件一起移入单独的备份目录。编辑器试玩使用项目下的 `Logs/EditorSave`，自动验证另用隔离目录。
 
-可以继续 v0.4.0 至 v0.11.1 旅程。首次保存会升级到格式 v10。若计划回到旧版，启动前请单独备份主档与备份档。
+可以继续 v0.4.0 至 v0.13.0 旅程。旧格式在首次保存时升级至 v11。若计划回到旧版，启动前请单独备份主档与备份档。
 
 ## 工程
 
@@ -65,6 +69,8 @@ if ($game.ExitCode -ne 0) { throw '检查 Logs/trial.log' }
 - 在 `-emberCheck -gatherCheck` 后追加 `-farmer`、`-cook` 或 `-alchemist` 可复验三条生产路线。农夫的图形模式快照另含生长中及成熟待收两种存档。
 - 在 `-emberCheck -gatherCheck` 后追加 `-tailor`、`-jeweler`、`-architect` 或 `-trainer` 可复验四条村坊路线。图形模式生成工序中途、营地完工或驮队在途等快照，可传给 `-GatherSnapshots` 和 `-GatherCareer`。
 - 将待验旅程复制到运行目录的 `PlayChecks/Resume/journey.json`，用 `-emberCheck -resumeCheck -bridgeCheck` 从结章、已学职业的档案复验修桥。以已修桥档运行时追加 `-bridgeRevisit` 复验重启后通行。准备冒险者样本时用 `-emberCheck -bridgeAdventurer` 先完成入门，再亲征结章。
+- 用 `-emberCheck -resumeCheck -rebuildCheck` 从已携火种回村、尚未点炉的旧档继续试用焰心石。结章后在同一个测试目录启动修桥检查，再重启验证桥面与报酬。
+- 用 `-emberCheck -specialtyCheck` 核对十四职两项专精的实收、互斥与里程碑。商人实地回归从已结章、已修桥、已交四单且在村内的配送专精旧档开始，用 `-emberCheck -resumeCheck -specialtyCheck` 生成待交付档，追加 `-contractRedeem` 和 `-contractRevisit` 分两次重启复查。
 - 要验证跨进程读档，从上述图形试玩日志的 `TRIAL SAVE` 找到 journey.json 所在目录，执行 `& ./Tools/Verify-Saves.ps1 -Player 'Builds/EmberRealm/EmberRealm.exe' -Snapshots '快照目录'`。脚本只向新建的 Logs/reload-* 目录写入测试数据。基础路线有 14 项，含悬赏快照有 25 项。可再传入 `-LegacySnapshots 'v0.4.0 快照目录'` 检查三份旧档的升级。
 - `Tools/build_art.py` 和 `Ember.Editor.Outpost.Assemble` 仅用于完整再生成。前者写入同名 Blender 和 FBX 资产，后者会重建场景。先保留手工修改，建议只在测试副本中使用。
 - 如需在测试副本重新生成第三阶段模型，可执行 `& 'E:\blender-5.3.1-windows-x64\blender.exe' -b --factory-startup --python-exit-code 1 --python Tools/build_art.py -- --phase3`。用 `Ember.Editor.Outpost.BuildJourney` 重新装配村庄、哨所出入口和地牢，会覆盖 `ColdEmber.prefab`，不会重建哨所场景。

@@ -158,6 +158,9 @@ namespace Ember
             chapter=Label(root,right,-169,-46,264,26,"",19,amber,TextAlignmentOptions.Left);
             quest=Label(root,right,-169,-75,264,25,"",16,ivory,TextAlignmentOptions.Left);
             region=Label(root,right,-169,-102,264,24,"",14,sea,TextAlignmentOptions.Left);
+            quest.enableAutoSizing=true;
+            quest.fontSizeMin=13;
+            quest.fontSizeMax=16;
             Box(root,bottom,0,37,826,44,ink);
             Label(root,bottom,0,37,814,36,
                 "<color=#FFD17C>WASD</color> 移动     <color=#FFD17C>Shift</color> 冲刺     <color=#FFD17C>左键</color> 攻击     <color=#FFD17C>空格</color> 闪避     <color=#FFD17C>Q E / 中键</color> 旋转     <color=#FFD17C>滚轮</color> 缩放     <color=#FFD17C>Esc</color> 暂停",16,ivory);
@@ -347,6 +350,19 @@ namespace Ember
             details.text=$"<size=26><color=#FFD17C>{item.Name}</color></size>\n\n{info}\n\n<color=#50DCCA>{hint}</color>";
         }
 
+        string CareerDirections(TradeBook.Career job)
+        {
+            if (job.Practicing && job.Gathers)
+                return $"{Gathering.Directions(Gathering.Index(job.trade))} · {job.Work.Site}   F 开工";
+            if (job.Practicing && !job.Smith && !job.Merchant)
+                return "公会使者南侧 · 木靶演练";
+            string location=job.Merchant && job.stage!=TradeBook.Stage.Delivery ? "井东南行商" :
+                job.Smith ? "村东铁匠" : "村西公会使者";
+            string action=job.stage==TradeBook.Stage.Report ? "回报" :
+                job.stage==TradeBook.Stage.Delivery ? "交付" : "继续工序";
+            return $"{job.Title} · {location}   V {action}";
+        }
+
         void DrawJourney(Camera cam,Vector2 size)
         {
             var trip=game.Quest;
@@ -378,6 +394,8 @@ namespace Ember
                 else if (job==null && trip.Region==Journey.Area.Woods && trip.Bridge.Open)
                     region.text="林间哨所   ·   西侧桥面已通行";
             }
+            if (trip.InVillage && trip.Progress!=Journey.Stage.AtGuild && game.GuideCareer is { } career)
+                region.text=CareerDirections(career);
             void Sign(int index,Transform spot,string label,float height)
             {
                 var text=landmarks[index];

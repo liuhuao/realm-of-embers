@@ -12,6 +12,9 @@ namespace Ember
         internal string TradeMessage { get; private set; }
         internal bool AtMarket { get; private set; }
         internal bool Buying { get; private set; }
+        internal bool ViewingContract { get; private set; }
+        internal bool CanOfferContract => Page.stage==Stage.Qualified && Page.paid>=CareerContract.UnlockOrders &&
+            Quest.Progress==Journey.Stage.Complete;
         internal TradeBook.Career Page => Trades.Page(Selected);
         internal bool AtMerchant => Quest.InVillage && Quest.Nearby(player.Position)==Quest.merchant;
         internal bool BesideMentor => Quest.InVillage &&
@@ -19,6 +22,27 @@ namespace Ember
                 Page.Smith ? Quest.smith : Quest.envoy);
         internal bool BesideWork => Page.Gathers &&
             Quest.WorksiteIndex(Quest.Nearby(player.Position))==Gathering.Index(Page.trade);
+        TradeBook.Career lastViewedCareer;
+
+        internal TradeBook.Career GuideCareer
+        {
+            get
+            {
+                bool Pending(TradeBook.Career career) => career!=null && career.stage!=Stage.New && career.stage!=Stage.Qualified;
+                if (Pending(lastViewedCareer)) return lastViewedCareer;
+                if (Trades.active!=TradeBook.Trade.None)
+                {
+                    var active=Trades.Page((int)Trades.active-1);
+                    if (Pending(active)) return active;
+                }
+                for (int i=0;i<TradeBook.Count;i++)
+                {
+                    var career=Trades.Page(i);
+                    if (Pending(career)) return career;
+                }
+                return null;
+            }
+        }
 
         void BuildTrainingPost()
         {
@@ -57,23 +81,25 @@ namespace Ember
             var spot=Quest.Nearby(player.Position);
             int site=Quest.WorksiteIndex(spot);
             Selected=site>=0 ? site+3 : spot==Quest.merchant ? 2 : spot==Quest.smith ? 1 : spot==Quest.envoy ?
-                (Gathering.IsFieldTrade(Trades.active) ? (int)Trades.active-1 : 0) :
-                Mathf.Max(0,(int)Trades.active-1);
+                (Trades.merchant.stage==Stage.Delivery ? 2 : Gathering.IsFieldTrade(Trades.active) ? (int)Trades.active-1 : 0) :
+                GuideCareer is { } pending ? (int)pending.trade-1 : Mathf.Max(0,(int)Trades.active-1);
             TradeMessage="";
             AtMarket=false;
+            ViewingContract=false;
             CutLength=1;
             AtTrades=true;
             Time.timeScale=0;
         }
 
         internal void TradeInput(int step=0,int cut=0,bool equip=false,bool confirm=false,bool close=false,
-            bool market=false,bool cancelOrder=false)
+            bool market=false,bool cancelOrder=false,bool contract=false)
         {
             if (!AtTrades) return;
-            if (!close && step==0 && cut==0 && !equip && !confirm && !market && !cancelOrder) return;
+            if (!close && step==0 && cut==0 && !equip && !confirm && !market && !cancelOrder && !contract) return;
             hud.RefreshTrades();
             if (close)
             {
+                lastViewedCareer=Page;
                 AtTrades=false;
                 Time.timeScale=1;
                 return;
@@ -82,6 +108,7 @@ namespace Ember
             {
                 Selected=(Selected+step+TradeBook.Count)%TradeBook.Count;
                 AtMarket=false;
+                ViewingContract=false;
                 TradeMessage="";
                 CutLength=1;
                 return;
@@ -90,6 +117,7 @@ namespace Ember
             if (market && job.Merchant && AtMerchant)
             {
                 AtMarket=!AtMarket;
+                ViewingContract=false;
                 Buying=true;
                 TradeMessage="";
                 return;
@@ -114,9 +142,22 @@ namespace Ember
                 else if (Trades.Equip(job))
                 {
                     Changed();
-                    TradeMessage="当前专精   /   "+job.Specialty;
+                    TradeMessage="当前专精   /   "+Trades.Focus;
                 }
                 else TradeMessage="已启用此专精";
+                return;
+            }
+            if (contract && CanOfferContract)
+            {
+                ViewingContract=!ViewingContract;
+                CutLength=1;
+                TradeMessage="";
+                return;
+            }
+            if (ViewingContract && cut!=0)
+            {
+                CutLength=1+(CutLength-1+cut+3)%3;
+                TradeMessage="";
                 return;
             }
             if (job.Gathers && job.Practicing)
@@ -166,7 +207,8 @@ namespace Ember
             if (!confirm) return;
             bool delivery=job.stage==Stage.Delivery && (job.Smith || job.Merchant || job.Gathers);
             var gear=delivery ? Bag.FirstOrderGear(job) : null;
-            TradeMessage=Trades.Visit(job,CutLength,Quest.Rebuilt);
+            TradeMessage=Trades.Visit(job,CutLength,Quest.Rebuilt,ViewingContract && CanOfferContract);
+            if (ViewingContract && job.stage==Stage.Qualified) return;
             if (gear is {Owned:false})
             {
                 Bag.Grant(gear);
@@ -180,9 +222,11 @@ namespace Ember
                 TradeMessage+=$"   /   已支援，归队加奖 {Expedition.Bonus} 铜币";
             }
             Changed();
+            ViewingContract=false;
             CutLength=1;
             if (job.Practicing && !job.Smith && !job.Merchant)
             {
+                lastViewedCareer=job;
                 AtTrades=false;
                 Time.timeScale=1;
                 hud.Notice(TradeMessage,4);

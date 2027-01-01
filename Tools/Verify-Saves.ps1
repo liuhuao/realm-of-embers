@@ -24,6 +24,16 @@ function Remove-MerchantFields($Trades) {
 }
 
 function Remove-NewTradeFields($Trades, [int]$Version) {
+    if ($Version -lt 11) {
+        $Trades.PSObject.Properties.Remove('activeSecond')
+        foreach ($career in @($Trades.adventurer,$Trades.smith,$Trades.merchant)+@($Trades.gathering)) {
+            if ($career) {
+                foreach ($field in 'contracts','waivedPreparations','contract','waivedPreparation') {
+                    $career.PSObject.Properties.Remove($field)
+                }
+            }
+        }
+    }
     if ($Version -lt 9) { $Trades.PSObject.Properties.Remove('haulReadyMs') }
     if ($Version -eq 8) { $Trades.gathering = @($Trades.gathering | Select-Object -First 9) }
     if ($Version -eq 7) { $Trades.gathering = @($Trades.gathering | Select-Object -First 7) }
@@ -197,9 +207,14 @@ function Test-AdventureReload([string]$Case, [string]$Stage, [string]$Fault, [st
             return
         }
         $actual = [IO.File]::ReadAllText($copy)
-        if ($original.version -lt 10) {
+        if ($original.version -lt 11) {
             $migrated = $actual | ConvertFrom-Json
-            if ($migrated.version -ne 10 -or $migrated.bridge -cne 'None') { throw "Bad bridge migration: $Case" }
+            if ($migrated.version -ne 11 -or ($original.version -lt 10 -and $migrated.bridge -cne 'None') -or
+                $migrated.trades.activeSecond -or
+                @(@($migrated.trades.adventurer,$migrated.trades.smith,$migrated.trades.merchant)+
+                    @($migrated.trades.gathering) | Where-Object {
+                        $_.contracts -or $_.waivedPreparations -or $_.contract -or $_.waivedPreparation
+                    }).Count) { throw "Bad career commission migration: $Case" }
             if ($original.version -lt 9) {
                 $firstNewCareer = switch ($original.version) { 8 { 13 } 7 { 11 } 6 { 8 } default { 4 } }
                 if (($original.version -lt 7 -and $migrated.trades.cropReadyMs -ne 0) -or

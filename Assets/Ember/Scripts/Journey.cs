@@ -152,7 +152,9 @@ namespace Ember
         public string Objective(bool sentinelAlive,Pack bag)
         {
             if (Progress==Stage.Complete) return Guild.Objective(this,sentinelAlive);
-            if (Progress==Stage.AtGuild) return InVillage ? "找公会使者领取火种" : "远征队已归，回村找公会使者";
+            if (Progress==Stage.AtGuild) return InVillage ? "找公会使者领取火种" : InVault ?
+                king.Unit.Alive ? "远征已归 · 从地牢南门退回哨所" : "远征已归 · 从王座后回村" :
+                "远征已归 · 从篝火南门回村";
             if (Progress==Stage.Forged)
             {
                 if (InVillage && CanInspect) return "铁匠处热锻验收或出村试用";
@@ -170,7 +172,7 @@ namespace Ember
                     Stage.Smith => "向铁匠打听熄火的原因",
                     Stage.Returned => "交给铁匠一枚火种，修复冷炉",
                     Stage.Repaired => "请铁匠锻造焰心石",
-                    _ => owner.Trades.Supplies>0 ? "找使者派遣远征或北门出发" : "北门亲征，或按 V 查看远征补给订单"
+                    _ => owner.Trades.Supplies>0 ? "找使者派遣远征或北门亲征" : "北门亲征，或 V 查看补给订单"
                 };
             }
             if (InVault)
