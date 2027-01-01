@@ -1,9 +1,9 @@
 余烬之境  ·  冷炉余光
-v0.14.0    Windows x64    整合测试与体验修整
+v1.0.0    Windows x64    正式版
 
 请将压缩包完整解压到一个目录，再双击 EmberRealm.exe。
 请保留旁边的 EmberRealm_Data、MonoBleedingEdge、D3D12 和运行库文件。
-试玩无需登录、联网或安装 Unity。中文界面优先使用系统的微软雅黑或黑体。
+游戏无需登录、联网或安装 Unity。中文界面优先使用系统的微软雅黑或黑体。
 
 百业手册
 V 开关手册，W/S 或上下键翻页，Esc 关闭。靠近导师后按 V，再按 Enter 拜师、接单或交付。
